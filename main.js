@@ -76,6 +76,17 @@ const TRACKS = [
 ];
 const MUSIC = { autoplay: true, volume: 0.8 };
 
+/* ── 7. SOUND EFFECTS ────────────────────────────────────────────────────
+   Pack-opening sounds. By default each one is synthesised in the browser.
+   To use your own recording for any of them, put the file in ./assets/sfx/
+   and write its name here (e.g. rip: 'rip.mp3') — it replaces the synth one. */
+const SFX = {
+  enabled: true,
+  volume: 0.5,            // relative to the music
+  files: { crinkle: '', rip: '', whoosh: '', tick: '', chime: '', tap: '' },
+};
+const SFX_DIR = './assets/sfx/';
+
 /* Rows of text shown when "Details" is tapped — add / edit lines freely. */
 const DETAILS = [
   ['When',   `${EVENT.date} · ${EVENT.time}`],
@@ -367,12 +378,79 @@ function updateParticles(dt) {
   pGeo.attributes.position.needsUpdate = true; pGeo.attributes.color.needsUpdate = true;
 }
 
-/* ── sound hooks (currently silent) ─────────────────────────────────────
-   Sound effects were removed. Each hook below still fires at the right
-   moment, so new audio can be dropped in by filling these functions in.
-   chime(tier) gets 0–3 (common → ultra); tick(step) fires on each glow upgrade. */
-const sfx = { muted: localStorage.getItem('packMuted') === '1',   // set by the Mute toggle — check it when you add audio
-  crinkle() {}, rip() {}, whoosh() {}, tick(step) {}, tap() {}, chime(tier) {} };
+/* ── sound effects: small Web Audio synth (or your own files, see SFX) ──── */
+const audio = { ctx: null, out: null, noise: null, buffers: {}, lastCrinkle: 0 };
+function sfxUnlock() {       // must run inside a tap / key press
+  if (!SFX.enabled) return;
+  if (!audio.ctx) {
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    const a = (audio.ctx = new AC());
+    audio.out = a.createGain(); audio.out.gain.value = SFX.volume; audio.out.connect(a.destination);
+    const len = a.sampleRate, buf = a.createBuffer(1, len, len), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    audio.noise = buf;
+    for (const [name, file] of Object.entries(SFX.files)) {     // optional recorded replacements
+      if (file) fetch(SFX_DIR + file).then((r) => r.arrayBuffer()).then((b) => a.decodeAudioData(b)).then((b) => { audio.buffers[name] = b; })
+        .catch(() => console.warn(`[sfx] Could not load ${SFX_DIR + file} — using the built-in sound`));
+    }
+  }
+  if (audio.ctx.state === 'suspended') audio.ctx.resume();
+}
+const sfxReady = () => SFX.enabled && audio.ctx && audio.ctx.state === 'running' && !sfx.muted;
+function playFile(name, gain = 1) {       // returns true if a recorded file handled it
+  const b = audio.buffers[name]; if (!b) return false;
+  const src = audio.ctx.createBufferSource(), g = audio.ctx.createGain();
+  src.buffer = b; g.gain.value = gain; src.connect(g).connect(audio.out); src.start(); return true;
+}
+function noiseHit({ t = 0, dur = 0.2, type = 'bandpass', f0 = 1000, f1 = f0, q = 1, gain = 0.2, attack = 0.005 }) {
+  const a = audio.ctx, now = a.currentTime + t, src = a.createBufferSource(), flt = a.createBiquadFilter(), g = a.createGain();
+  src.buffer = audio.noise; src.loop = true; flt.type = type; flt.Q.value = q;
+  flt.frequency.setValueAtTime(f0, now); flt.frequency.exponentialRampToValueAtTime(Math.max(20, f1), now + dur);
+  g.gain.setValueAtTime(0.0001, now); g.gain.linearRampToValueAtTime(gain, now + attack); g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+  src.connect(flt).connect(g).connect(audio.out); src.start(now, Math.random() * 0.8); src.stop(now + dur + 0.05);
+}
+function tone({ t = 0, dur = 0.3, f0 = 440, f1 = f0, type = 'sine', gain = 0.15, attack = 0.008 }) {
+  const a = audio.ctx, now = a.currentTime + t, o = a.createOscillator(), g = a.createGain();
+  o.type = type; o.frequency.setValueAtTime(f0, now); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), now + dur);
+  g.gain.setValueAtTime(0.0001, now); g.gain.linearRampToValueAtTime(gain, now + attack); g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+  o.connect(g).connect(audio.out); o.start(now); o.stop(now + dur + 0.05);
+}
+const sfx = {
+  muted: localStorage.getItem('packMuted') === '1',      // the Mute toggle silences these and the music
+  crinkle() {       // foil rustle while the pack is handled / torn
+    if (!sfxReady()) return;
+    const now = performance.now(); if (now - audio.lastCrinkle < 120) return; audio.lastCrinkle = now;
+    if (playFile('crinkle')) return;
+    for (let i = 0; i < 3; i++) noiseHit({ t: rand(0, 0.09), dur: rand(0.018, 0.045), type: 'highpass', f0: rand(3000, 6500), gain: rand(0.03, 0.08), attack: 0.001 });
+  },
+  rip() {           // the tear
+    if (!sfxReady() || playFile('rip')) return;
+    noiseHit({ dur: 0.38, f0: 900, f1: 5200, q: 0.9, gain: 0.42 });
+    noiseHit({ t: 0.03, dur: 0.26, type: 'highpass', f0: 3500, f1: 8000, gain: 0.16 });
+    tone({ dur: 0.22, f0: 120, f1: 55, gain: 0.22 });
+  },
+  whoosh(g = 0.12) { // pack or card sliding through the air
+    if (!sfxReady() || playFile('whoosh', Math.min(1, g * 6))) return;
+    noiseHit({ dur: 0.5, type: 'lowpass', f0: 500, f1: 1700, q: 0.6, gain: g * 1.5, attack: 0.18 });
+  },
+  tick(step) {      // each rarity "upgrade" during the spin
+    if (!sfxReady() || playFile('tick')) return;
+    tone({ dur: 0.16, f0: 660 * Math.pow(1.19, step), type: 'sine', gain: 0.1 });
+    noiseHit({ dur: 0.03, type: 'highpass', f0: 5000, gain: 0.03, attack: 0.001 });
+  },
+  tap() {           // small UI click
+    if (!sfxReady() || playFile('tap')) return;
+    tone({ dur: 0.05, f0: 720, f1: 420, type: 'triangle', gain: 0.06, attack: 0.002 });
+  },
+  chime(tier) {     // card lands face-up: one soft bell for a common, a fuller chord the rarer it is
+    if (!sfxReady() || playFile('chime')) return;
+    const notes = [[784], [784, 988], [784, 988, 1175], [659, 784, 988, 1319, 1568]][tier] || [784];
+    notes.forEach((f, i) => {
+      const t = i * 0.09, d = 0.9 + tier * 0.35;
+      tone({ t, dur: d, f0: f, gain: 0.09 }); tone({ t, dur: d * 0.5, f0: f * 2.76, gain: 0.018 });
+    });
+  },
+};
 
 /* ── music player (plain <audio>, one track at a time) ──────────────────── */
 const music = (() => {
@@ -387,7 +465,9 @@ const music = (() => {
   };
   const sync = () => { const on = !el.paused; btn().classList.toggle('playing', on); btn().setAttribute('aria-label', on ? 'Pause' : 'Play'); };
   el.addEventListener('play', sync); el.addEventListener('pause', sync);
-  el.addEventListener('playing', () => { fails = 0; });
+  const busy = (on) => $('music').classList.toggle('loading', on);
+  el.addEventListener('waiting', () => busy(true)); el.addEventListener('loadstart', () => busy(!el.paused));
+  el.addEventListener('playing', () => { fails = 0; busy(false); }); el.addEventListener('pause', () => busy(false));
   el.addEventListener('ended', () => load(i + 1, true));
   el.addEventListener('error', () => {      // unplayable file → skip it (but never loop forever)
     console.warn(`[music] Could not play ${TRACKS[i] && TRACKS[i].file}`);
@@ -400,11 +480,11 @@ const music = (() => {
       if (started || !TRACKS.length) return; started = true;
       if (MUSIC.autoplay) el.play().catch(() => { started = false; });
     },
-    toggle() { started = true; if (el.paused) el.play().catch(() => {}); else el.pause(); },
+    toggle() { started = true; if (el.paused) { busy(true); el.play().catch(() => busy(false)); } else el.pause(); },
     step(d) { const playing = !el.paused; if (d < 0 && el.currentTime > 3) { el.currentTime = 0; return; } load(i + d, playing); },
   };
 })();
-const unlockAudio = () => music.start();
+const unlockAudio = () => { sfxUnlock(); music.start(); };
 
 /* ── optional gyroscope tilt ───────────────────────────────────────────── */
 const gyro = { x: 0, y: 0, base: null, asked: false };
@@ -900,7 +980,7 @@ $('mPlay').addEventListener('click', () => music.toggle());
 $('mNext').addEventListener('click', () => music.step(1));
 $('mPrev').addEventListener('click', () => music.step(-1));
 // browsers only allow sound after a tap / key press — start the playlist on the first one (outside the music controls)
-for (const ev of ['pointerup', 'keydown']) window.addEventListener(ev, (e) => { if (!(e.target instanceof Element && e.target.closest('#music'))) music.start(); }, true);
+for (const ev of ['pointerup', 'touchend', 'click', 'keydown']) window.addEventListener(ev, (e) => { sfxUnlock(); if (!(e.target instanceof Element && e.target.closest('#music'))) music.start(); }, true);
 $('sheetTitle').textContent = `${EVENT.title} ${EVENT.subtitle}`;
 for (const [k, v] of DETAILS) {
   const dt = document.createElement('dt'), dd = document.createElement('dd');

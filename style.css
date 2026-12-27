@@ -21,16 +21,20 @@ html, body {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 #bottom {
-  position: fixed; left: 0; right: 0; bottom: calc(12px + var(--safe-b)); padding: 0 20px;
-  display: flex; flex-direction: column; gap: 2px; pointer-events: none;
+  position: fixed; left: 0; right: 0; bottom: calc(4px + var(--safe-b)); padding: 0 20px;
+  display: flex; flex-direction: column; gap: 0; pointer-events: none;
 }
 #bottom .row { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 26px; }
 #bottom .left { display: inline-flex; align-items: baseline; }
 
 /* music: three small glyphs, the track name, and Mute */
-.mctl { display: inline-flex; align-items: center; gap: 14px; min-width: 0; flex: 1; }
-.mctl .link { padding: 7px 2px; flex: none; }
-#mTitle { color: var(--quiet); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.mctl { display: inline-flex; align-items: center; gap: 2px; min-width: 0; flex: 1; margin-left: -12px; }
+.mctl .link { width: 44px; height: 44px; padding: 0; justify-content: center; flex: none; touch-action: manipulation; }   /* finger-sized targets */
+.mctl .link svg { width: 15px; height: 15px; }
+#mute { min-height: 44px; padding: 0 0 0 12px; touch-action: manipulation; }
+#music.loading #mTitle { animation: buffering 1s ease-in-out infinite; }
+@keyframes buffering { 50% { opacity: .3; } }
+#mTitle { margin-left: 6px; color: var(--quiet); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 #mPlay .i-pause, #mPlay.playing .i-play { display: none; }
 #mPlay.playing .i-pause { display: block; }
 #music.empty .mctl { visibility: hidden; }
