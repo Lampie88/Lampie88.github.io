@@ -88,8 +88,11 @@ const MUSIC = { autoplay: true, volume: 0.8 };
 const VIZ = {
   enabled: true,
   fps: 25, bands: 24,      // must match tools/make_viz.py
-  opacity: 0.10,           // how dark the bars are (0–1) — keep it low so the cards stay the focus
-  height: 0.30,            // tallest bar, as a fraction of the screen height
+  opacity: 0.22,           // how dark the bars are (0–1)
+  height: 0.34,            // tallest bar, as a fraction of the screen height
+  dots: true,              // dot grid across the whole backdrop; ripples outward on each bass hit
+  dotGap: 26,              // spacing between dots, in px
+  dotOpacity: 0.16,        // how dark the dots are (0–1)
 };
 
 /* ── 7. SOUND EFFECTS ────────────────────────────────────────────────────
@@ -474,13 +477,12 @@ const sfx = {
    iPhones with the ringer switched off. */
 const viz = (() => {
   const cv = $('viz'), g = cv && cv.getContext('2d'), cache = new Map();
-  const N = VIZ.bands, level = new Float32Array(N);
-  let data = null, w = 0, h = 0, live = false;
-  const size = () => {
-    const d = Math.min(window.devicePixelRatio || 1, 2);
-    w = cv.width = Math.round(cv.clientWidth * d); h = cv.height = Math.round(cv.clientHeight * d);
+  const N = VIZ.bands, level = new Float32Array(N), HIST = 96, bassHist = new Float32Array(HIST);
+  let data = null, w = 0, h = 0, dpr = 1, live = false, dirty = true, hi = 0, acc = 0;
+  const fit = () => {      // checked every frame: phones change the viewport as the address bar hides/shows
+    const d = Math.min(window.devicePixelRatio || 1, 2), nw = Math.round(cv.clientWidth * d), nh = Math.round(cv.clientHeight * d);
+    if (nw && nh && (nw !== w || nh !== h || d !== dpr)) { w = cv.width = nw; h = cv.height = nh; dpr = d; dirty = true; }
   };
-  if (cv) { size(); window.addEventListener('resize', size); }
   return {
     load(file) {         // fetch <track>.viz (once) when a track is selected
       data = null; if (!VIZ.enabled || !cv) return;
@@ -490,24 +492,43 @@ const viz = (() => {
     },
     draw(dt) {
       if (!VIZ.enabled || !cv) return;
+      fit(); if (!w) return;
       const el = music.el, on = data && !el.paused && !el.ended;
-      let any = false;
       const f = on ? el.currentTime * VIZ.fps : 0, i0 = Math.floor(f), k = f - i0, frames = data ? Math.floor(data.length / N) : 0;
+      let any = false, bass = 0;
       for (let b = 0; b < N; b++) {
         let t = 0;
         if (on && i0 < frames) { const a = data[i0 * N + b], c = data[Math.min(i0 + 1, frames - 1) * N + b]; t = (a + (c - a) * k) / 255; }
         level[b] += (t - level[b]) * (1 - Math.pow(t > level[b] ? 1e-7 : 0.02, dt));     // snap up, ease down
         if (level[b] > 0.004) any = true;
+        if (b < 4) bass += level[b] / 4;
       }
-      if (!any && !live) return;
-      live = any; g.clearRect(0, 0, w, h);
-      if (!any) return;
-      // bass in the middle, treble toward both edges — thin, evenly spaced lines rising from the bottom
-      const bars = N * 2, step = w / bars, bw = Math.max(1, step * 0.34), maxH = h * VIZ.height;
-      g.fillStyle = `rgba(26,26,26,${VIZ.opacity})`;
-      for (let j = 0; j < bars; j++) {
-        const b = j < N ? N - 1 - j : j - N, bh = Math.pow(level[b], 1.5) * maxH;
-        if (bh > 0.5) g.fillRect(j * step + (step - bw) / 2, h - bh, bw, bh);
+      // rolling history of the bass, sampled ~60×/s, so the ripple can travel outward over time
+      acc += dt; while (acc >= 1 / 60) { acc -= 1 / 60; hi = (hi + 1) % HIST; bassHist[hi] = Math.pow(bass, 2.2); }
+      let ripple = false; for (let i = 0; i < HIST; i++) if (bassHist[i] > 0.003) { ripple = true; break; }
+      if (!any && !ripple && !live && !dirty) return;          // nothing moving → leave the last frame up
+      live = any || ripple; dirty = false;
+      g.clearRect(0, 0, w, h);
+
+      if (VIZ.dots) {      // dot grid: always faintly there; each bass hit sends a ring of larger dots out from bottom-centre
+        const gap = VIZ.dotGap * dpr, base = 1.05 * dpr, cols = Math.ceil(w / gap), rows = Math.ceil(h / gap);
+        const ox = (w - (cols - 1) * gap) / 2, oy = (h - (rows - 1) * gap) / 2, reach = Math.hypot(w / 2, h);
+        g.fillStyle = `rgba(26,26,26,${VIZ.dotOpacity})`; g.beginPath();
+        for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+          const x = ox + c * gap, y = oy + r * gap, dist = Math.hypot(x - w / 2, h - y) / reach;      // 0 at bottom-centre → 1 at the far corners
+          const past = bassHist[(hi - Math.round(dist * (HIST - 1)) + HIST * 2) % HIST];
+          const rad = base + past * (1 - dist * 0.55) * 2.6 * dpr;
+          g.moveTo(x + rad, y); g.arc(x, y, rad, 0, 6.2832);
+        }
+        g.fill();
+      }
+      if (any) {           // bars: bass in the middle, treble toward both edges, rising from the bottom
+        const bars = N * 2, step = w / bars, bw = Math.max(2, step * 0.42), maxH = h * VIZ.height;
+        g.fillStyle = `rgba(26,26,26,${VIZ.opacity})`;
+        for (let j = 0; j < bars; j++) {
+          const b = j < N ? N - 1 - j : j - N, bh = Math.pow(level[b], 1.4) * maxH;
+          if (bh > 0.5) g.fillRect(j * step + (step - bw) / 2, h - bh, bw, bh);
+        }
       }
     },
   };
