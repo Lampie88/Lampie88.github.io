@@ -379,6 +379,8 @@ pGeo.setAttribute('position', new THREE.BufferAttribute(P.pos, 3));
 pGeo.setAttribute('color', new THREE.BufferAttribute(P.col, 3));
 const pMesh = new THREE.Points(pGeo, new THREE.PointsMaterial({ size: 0.13, map: glowTex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
 pMesh.frustumCulled = false; pMesh.renderOrder = 3; scene.add(pMesh);
+for (let i = 0; i < P_MAX; i++) P.pos[i * 3 + 1] = 999;   // park unused particles off-screen (at the origin they showed up as a dark dot)
+pMesh.visible = FX.particles;
 const _c = new THREE.Color();
 function emit(x, y, z, vx, vy, vz, color, life, grav = 2.5) {
   if (!FX.particles) return;
