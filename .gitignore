@@ -3,4 +3,4 @@
 
 # full-size source art (the site uses the optimized copies in assets/)
 /Flyers/
-/ChatGPT Image*.png
+/*.png

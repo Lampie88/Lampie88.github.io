@@ -6,7 +6,7 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.m
 
 /* ── 1. FLYER IMAGES ─────────────────────────────────────────────────────
    Folder + list of card faces. Add / remove / rename lines freely.
-   (These are 1024×1280 WebP copies of the PNGs in ./Flyers — any 4:5 image works.)   */
+   (These are 1280px-tall WebP copies of your PNGs — 4:5 and 5:7 both work; cards take the artwork's shape.)   */
 const FLYER_DIR = './assets/flyers/';
 const FLYERS = [
   { file: 'CRT.webp',        name: 'CRT'        },
@@ -17,6 +17,12 @@ const FLYERS = [
   { file: 'Internet.webp',   name: 'Internet'   },
   { file: 'Pink-Stars.webp', name: 'Pink Stars' },
   { file: 'Y2K.webp',        name: 'Y2K'        },
+  { file: '1-4236.webp',     name: 'Circuit'    },
+  { file: '2-4233.webp',     name: 'Block'      },
+  { file: '3-4238.webp',     name: 'Alert'      },
+  { file: '4-4235.webp',     name: 'Blocky'     },
+  { file: '5-4232.webp',     name: 'Signal'     },
+  { file: '6-4234.webp',     name: 'Gradient'   },
 ];
 
 /* ── 2. PACK CONTENTS ────────────────────────────────────────────────────
@@ -530,6 +536,8 @@ function rollRarity(i) {
   return TIERS[0];
 }
 function pickFlyers() {
+  const want = (new URLSearchParams(location.search).get('flyers') || '').split(',').filter(Boolean);   // ?flyers=Heat,Ice,… picks specific cards (testing)
+  if (want.length) return want.slice(0, CARDS_PER_PACK).map((n) => FLYERS.find((x) => x.file.startsWith(n + '.')) || { file: n + '.webp', name: n });
   if (PACK_MODE === 'fixed') {
     return FIXED_SET.slice(0, CARDS_PER_PACK).map((f) => FLYERS.find((x) => x.file === f) || { file: f, name: f });
   }
@@ -625,7 +633,8 @@ function makeCard(flyer, tier, map, index) {
   front.userData.cardIndex = index;
   group.visible = false; scene.add(group);
   return { group, front, flyer, tier, tierIdx: kind, frontMat, backMat, edgeMat, overlayMat, rx: 0, ry: Math.PI, rz: 0, s: 1, live: 0, sparkle: false,
-    spread: { rz: 0, x: 0, y: 0 }, shadow: makeShadow() };
+    spread: { rz: 0, x: 0, y: 0 }, shadow: makeShadow(),
+    ax: map.image && map.image.width ? clamp((map.image.width / map.image.height) / (CARD_W / CARD_H), 0.6, 1.25) : 1 };   // width factor so the card matches its artwork's shape
 }
 function disposeCard(c) {
   scene.remove(c.group); scene.remove(c.shadow.group); c.shadow.contact.material.dispose(); c.shadow.soft.material.dispose();
@@ -1073,8 +1082,8 @@ function tick(dt) {
     let rx = c.rx, ry = c.ry;
     if (c === active) { rx += (tilt.x + gyro.x + Math.sin(t * 0.9) * 0.05) * c.live; ry += (tilt.y + gyro.y + Math.sin(t * 0.7) * 0.11) * c.live; }
     else if (c.live > 0) { rx += (gyro.x * 0.6 + Math.sin(t * 0.8 + i) * 0.03) * c.live; ry += (gyro.y * 0.6 + Math.sin(t * 0.6 + i * 1.7) * 0.09) * c.live; }
-    c.group.rotation.set(rx, ry, c.rz); c.group.scale.setScalar(c.s);
-    placeShadow(c.shadow, c.group.position, CARD_W * c.s, CARD_H * c.s, rx, ry, c.rz, i * 0.03);
+    c.group.rotation.set(rx, ry, c.rz); c.group.scale.set(c.s * c.ax, c.s, c.s);
+    placeShadow(c.shadow, c.group.position, CARD_W * c.s * c.ax, CARD_H * c.s, rx, ry, c.rz, i * 0.03);
     if (c.overlayMat) {
       nrm.set(0, 0, 1).applyEuler(c.group.rotation);
       c.overlayMat.uniforms.uTilt.value.set(nrm.x, nrm.y); c.overlayMat.uniforms.uTime.value = t;
