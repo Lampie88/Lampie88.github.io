@@ -81,6 +81,17 @@ const TRACKS = [
 ];
 const MUSIC = { autoplay: true, volume: 0.8 };
 
+/* ── 6b. VISUALIZER ──────────────────────────────────────────────────────
+   Faint bars along the bottom of the backdrop that move with the music.
+   Each track needs a matching .viz file next to it — after adding or
+   changing a track, run:  python tools/make_viz.py                        */
+const VIZ = {
+  enabled: true,
+  fps: 25, bands: 24,      // must match tools/make_viz.py
+  opacity: 0.10,           // how dark the bars are (0–1) — keep it low so the cards stay the focus
+  height: 0.30,            // tallest bar, as a fraction of the screen height
+};
+
 /* ── 7. SOUND EFFECTS ────────────────────────────────────────────────────
    Pack-opening sounds. By default each one is synthesised in the browser.
    To use your own recording for any of them, put the file in ./assets/sfx/
@@ -457,6 +468,51 @@ const sfx = {
   },
 };
 
+/* ── background visualizer (pre-analysed levels, synced to the track's clock) ─
+   Reading levels from a small data file — rather than tapping the live audio —
+   keeps the music a plain <audio> element, which is what lets it play on
+   iPhones with the ringer switched off. */
+const viz = (() => {
+  const cv = $('viz'), g = cv && cv.getContext('2d'), cache = new Map();
+  const N = VIZ.bands, level = new Float32Array(N);
+  let data = null, w = 0, h = 0, live = false;
+  const size = () => {
+    const d = Math.min(window.devicePixelRatio || 1, 2);
+    w = cv.width = Math.round(cv.clientWidth * d); h = cv.height = Math.round(cv.clientHeight * d);
+  };
+  if (cv) { size(); window.addEventListener('resize', size); }
+  return {
+    load(file) {         // fetch <track>.viz (once) when a track is selected
+      data = null; if (!VIZ.enabled || !cv) return;
+      const url = MUSIC_DIR + file.replace(/\.[^.]+$/, '') + '.viz';
+      if (!cache.has(url)) cache.set(url, fetch(url).then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => (b ? new Uint8Array(b) : null)).catch(() => null));
+      cache.get(url).then((d) => { if (music.file === file) data = d; });
+    },
+    draw(dt) {
+      if (!VIZ.enabled || !cv) return;
+      const el = music.el, on = data && !el.paused && !el.ended;
+      let any = false;
+      const f = on ? el.currentTime * VIZ.fps : 0, i0 = Math.floor(f), k = f - i0, frames = data ? Math.floor(data.length / N) : 0;
+      for (let b = 0; b < N; b++) {
+        let t = 0;
+        if (on && i0 < frames) { const a = data[i0 * N + b], c = data[Math.min(i0 + 1, frames - 1) * N + b]; t = (a + (c - a) * k) / 255; }
+        level[b] += (t - level[b]) * (1 - Math.pow(t > level[b] ? 1e-7 : 0.02, dt));     // snap up, ease down
+        if (level[b] > 0.004) any = true;
+      }
+      if (!any && !live) return;
+      live = any; g.clearRect(0, 0, w, h);
+      if (!any) return;
+      // bass in the middle, treble toward both edges — thin, evenly spaced lines rising from the bottom
+      const bars = N * 2, step = w / bars, bw = Math.max(1, step * 0.34), maxH = h * VIZ.height;
+      g.fillStyle = `rgba(26,26,26,${VIZ.opacity})`;
+      for (let j = 0; j < bars; j++) {
+        const b = j < N ? N - 1 - j : j - N, bh = Math.pow(level[b], 1.5) * maxH;
+        if (bh > 0.5) g.fillRect(j * step + (step - bw) / 2, h - bh, bw, bh);
+      }
+    },
+  };
+})();
+
 /* ── music player (plain <audio>, one track at a time) ──────────────────── */
 const music = (() => {
   const el = new Audio(); el.preload = 'none'; el.volume = MUSIC.volume; el.muted = sfx.muted;
@@ -465,7 +521,7 @@ const music = (() => {
   const load = (n, play) => {
     if (!TRACKS.length) return;
     i = (n + TRACKS.length) % TRACKS.length; const t = TRACKS[i];
-    el.src = MUSIC_DIR + t.file; $('mTitle').textContent = t.artist ? `${t.title} — ${t.artist}` : t.title;
+    el.src = MUSIC_DIR + t.file; viz.load(t.file); $('mTitle').textContent = t.artist ? `${t.title} — ${t.artist}` : t.title;
     if (play) el.play().catch(() => {});
   };
   const sync = () => { const on = !el.paused; btn().classList.toggle('playing', on); btn().setAttribute('aria-label', on ? 'Pause' : 'Play'); };
@@ -480,6 +536,7 @@ const music = (() => {
   });
   return {
     el,
+    get file() { return TRACKS[i] ? TRACKS[i].file : ''; },
     init() { $('music').classList.toggle('empty', !TRACKS.length); load(0, false); },
     start() {       // called on the visitor's first interaction
       if (started || !TRACKS.length) return; started = true;
@@ -1101,6 +1158,7 @@ function tick(dt) {
   dimmer.visible = dimmer.material.opacity > 0.01;
 
   updateParticles(dt);
+  viz.draw(dt);
   renderer.render(scene, camera);
 }
 function frame() { tick(Math.min(clock.getDelta(), 0.05)); requestAnimationFrame(frame); }
