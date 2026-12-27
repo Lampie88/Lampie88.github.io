@@ -96,13 +96,21 @@ const VIZ = {
 };
 
 /* ── 7. SOUND EFFECTS ────────────────────────────────────────────────────
-   Pack-opening sounds. By default each one is synthesised in the browser.
-   To use your own recording for any of them, put the file in ./assets/sfx/
-   and write its name here (e.g. rip: 'rip.mp3') — it replaces the synth one. */
+   Pack-opening sounds, one file per moment (in ./assets/sfx/). Swap any
+   file name for your own recording. Leave a name empty ('') to fall back
+   to a simple built-in synthesised sound for that moment.                 */
 const SFX = {
   enabled: true,
-  volume: 0.5,            // relative to the music
-  files: { crinkle: '', rip: '', whoosh: '', tick: '', chime: '', tap: '' },
+  volume: 0.55,           // overall level, relative to the music
+  files: {
+    crinkle: 'crinkle.mp3',   // foil rustle while the pack is handled / torn
+    rip:     'rip.mp3',       // the tear
+    whoosh:  'whoosh.mp3',    // pack sliding in / away, card coming in
+    card:    'card.mp3',      // a card being flicked aside or dealt
+    chime:   'chime.mp3',     // a card landing face-up (louder for rarer cards)
+    tick:    '',              // each rarity "upgrade" during the spin
+    tap:     '',              // small UI click
+  },
 };
 const SFX_DIR = './assets/sfx/';
 
@@ -416,10 +424,10 @@ function sfxUnlock() {       // must run inside a tap / key press
   if (audio.ctx.state === 'suspended') audio.ctx.resume();
 }
 const sfxReady = () => SFX.enabled && audio.ctx && audio.ctx.state === 'running' && !sfx.muted;
-function playFile(name, gain = 1) {       // returns true if a recorded file handled it
+function playFile(name, gain = 1, rate = 1, delay = 0) {       // returns true if a recorded file handled it
   const b = audio.buffers[name]; if (!b) return false;
   const src = audio.ctx.createBufferSource(), g = audio.ctx.createGain();
-  src.buffer = b; g.gain.value = gain; src.connect(g).connect(audio.out); src.start(); return true;
+  src.buffer = b; src.playbackRate.value = rate; g.gain.value = gain; src.connect(g).connect(audio.out); src.start(audio.ctx.currentTime + delay); return true;
 }
 function noiseHit({ t = 0, dur = 0.2, type = 'bandpass', f0 = 1000, f1 = f0, q = 1, gain = 0.2, attack = 0.005 }) {
   const a = audio.ctx, now = a.currentTime + t, src = a.createBufferSource(), flt = a.createBiquadFilter(), g = a.createGain();
@@ -438,8 +446,8 @@ const sfx = {
   muted: localStorage.getItem('packMuted') === '1',      // the Mute toggle silences these and the music
   crinkle() {       // foil rustle while the pack is handled / torn
     if (!sfxReady()) return;
-    const now = performance.now(); if (now - audio.lastCrinkle < 120) return; audio.lastCrinkle = now;
-    if (playFile('crinkle')) return;
+    const now = performance.now(), gap = audio.buffers.crinkle ? 420 : 120; if (now - audio.lastCrinkle < gap) return; audio.lastCrinkle = now;
+    if (playFile('crinkle', rand(0.35, 0.55), rand(0.9, 1.2))) return;
     for (let i = 0; i < 3; i++) noiseHit({ t: rand(0, 0.09), dur: rand(0.018, 0.045), type: 'highpass', f0: rand(3000, 6500), gain: rand(0.03, 0.08), attack: 0.001 });
   },
   rip() {           // the tear
@@ -449,7 +457,7 @@ const sfx = {
     tone({ dur: 0.22, f0: 120, f1: 55, gain: 0.22 });
   },
   whoosh(g = 0.12) { // pack or card sliding through the air
-    if (!sfxReady() || playFile('whoosh', Math.min(1, g * 6))) return;
+    if (!sfxReady() || playFile('whoosh', Math.min(0.8, g * 4.5), rand(0.95, 1.08))) return;
     noiseHit({ dur: 0.5, type: 'lowpass', f0: 500, f1: 1700, q: 0.6, gain: g * 1.5, attack: 0.18 });
   },
   tick(step) {      // each rarity "upgrade" during the spin
@@ -457,12 +465,16 @@ const sfx = {
     tone({ dur: 0.16, f0: 660 * Math.pow(1.19, step), type: 'sine', gain: 0.1 });
     noiseHit({ dur: 0.03, type: 'highpass', f0: 5000, gain: 0.03, attack: 0.001 });
   },
+  card(delay = 0) { // a card flicked aside or dealt onto the table
+    if (!sfxReady() || playFile('card', 0.8, rand(0.92, 1.1), delay)) return;
+    noiseHit({ t: delay, dur: 0.14, type: 'highpass', f0: 2500, f1: 6000, gain: 0.07, attack: 0.01 });
+  },
   tap() {           // small UI click
     if (!sfxReady() || playFile('tap')) return;
     tone({ dur: 0.05, f0: 720, f1: 420, type: 'triangle', gain: 0.06, attack: 0.002 });
   },
   chime(tier) {     // card lands face-up: one soft bell for a common, a fuller chord the rarer it is
-    if (!sfxReady() || playFile('chime')) return;
+    if (!sfxReady() || playFile('chime', [0.3, 0.45, 0.7, 1][tier] || 0.3, [0.94, 1, 1.06, 1.12][tier] || 1)) return;
     const notes = [[784], [784, 988], [784, 988, 1175], [659, 784, 988, 1319, 1568]][tier] || [784];
     notes.forEach((f, i) => {
       const t = i * 0.09, d = 0.9 + tier * 0.35;
@@ -904,7 +916,7 @@ async function revealCard(i) {
 
 async function nextCard(dir = 1) {
   if (state !== 'reveal') return;
-  state = 'busy'; sfx.whoosh(0.12);
+  state = 'busy'; sfx.card();
   const c = cards[current]; c.sparkle = false;
   tween(c, { live: 0, rz: -dir * 0.5 }, 0.35);
   tween(fx, { glow: 0, rays: 0 }, 0.3); tween(rim, { k: 0 }, 0.3);
@@ -934,7 +946,7 @@ async function toSummary() {
     tween(c, { rz: sl.rz, live: 0.2 }, 0.7, { delay: i * 0.13 });
     c.sparkle = c.tierIdx === 3;
   });
-  sfx.whoosh();
+  cards.forEach((_, n) => sfx.card(n * 0.13 + 0.35));
   await wait(0.7 + cards.length * 0.13);
   show('actions'); state = 'summary';
 }
