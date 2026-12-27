@@ -114,6 +114,12 @@ const SFX = {
 };
 const SFX_DIR = './assets/sfx/';
 
+/* ── 8. VISIT COUNTER ────────────────────────────────────────────────────
+   GoatCounter (no cookies). `code` is the first part of your dashboard
+   address: https://CODE.goatcounter.com — set it to '' to switch counting off.
+   Besides page visits it records two events: "pack-opened" and "all-cards-seen". */
+const ANALYTICS = { code: 'lampie' };
+
 /* Rows of text shown when "Details" is tapped — add / edit lines freely. */
 const DETAILS = [
   ['When',   `${EVENT.date} · ${EVENT.time}`],
@@ -137,6 +143,18 @@ const ease = {
   outBack: (t) => 1 + 2.2 * Math.pow(t - 1, 3) + 1.2 * Math.pow(t - 1, 2),
   linear: (t) => t,
 };
+
+/* ── visit counter (GoatCounter) ────────────────────────────────────────── */
+const isLocal = ['localhost', '127.0.0.1', ''].includes(location.hostname);       // don't count your own testing
+if (ANALYTICS.code && !isLocal) {
+  const sc = document.createElement('script');
+  sc.async = true; sc.src = 'https://gc.zgo.at/count.js';
+  sc.dataset.goatcounter = `https://${ANALYTICS.code}.goatcounter.com/count`;
+  document.head.appendChild(sc);
+}
+function track(name) {      // custom event, e.g. track('pack-opened')
+  try { if (window.goatcounter && window.goatcounter.count) window.goatcounter.count({ path: name, title: name, event: true }); } catch (e) { /* never let counting break the page */ }
+}
 
 /* ── tiny tween engine ─────────────────────────────────────────────────── */
 const tweens = [];
@@ -832,6 +850,7 @@ function newPack(first = false) {
 async function completeRip() {
   if (state !== 'pack') return;
   state = 'busy'; rip.hold = false; rip.p = 1;
+  track('pack-opened');
   sfx.rip();
   const a = worldToScreen(pack.group.localToWorld(v3.set(0, pack.tearY, 0)));
   flash({ color: '#ffe9b8', y: a.y / vp.h, opacity: 0.9 });
@@ -936,6 +955,7 @@ function computeSlots() {
   slots = cards.map((c, i) => ({ z: TABLE_Z + 0.02 + i * 0.03, x: ((i % cols) - (cols - 1) / 2) * (cw + gap) + c.spread.x * s, y: cy + ((rows - 1) / 2 - Math.floor(i / cols)) * (chh + gap) + c.spread.y * s, s: s * 0.95, rz: c.spread.rz }));
 }
 async function toSummary() {
+  track('all-cards-seen');
   state = 'busy'; show('dots', false);
   // loose, hand-dealt spread: each card gets its own -5°…+5° lean and a small nudge
   cards.forEach((c, i) => { c.spread = { rz: (i % 2 ? 1 : -1) * rand(0.025, 0.087) * (Math.random() < 0.8 ? 1 : -1), x: rand(-0.08, 0.08), y: rand(-0.08, 0.08) }; });
