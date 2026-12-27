@@ -74,7 +74,6 @@ const FX = {
    first tap (browsers block sound before that) unless autoplay is false. */
 const MUSIC_DIR = './assets/music/';
 const TRACKS = [
-  { file: 'lazy-in-hell.m4a',               title: 'Lazy In Hell',                 artist: 'I Hate Models' },
   { file: 'a-little-bit-trvcy-remix.m4a',   title: 'A Little Bit (TRVCY Remix)',   artist: 'Kaskade & Crankdat' },
   { file: 'one-more-time-zoey808-flip.m4a', title: 'One More Time (Zoey808 Flip)', artist: 'Zoey808' },
   { file: 'section.m4a',                    title: 'Section',                      artist: '' },
