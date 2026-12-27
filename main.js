@@ -62,6 +62,20 @@ const FX = {
   shake:     0,       // camera shake amount (0 = none, 1 = full)
 };
 
+/* ── 6. MUSIC ────────────────────────────────────────────────────────────
+   Playlist for the controls along the bottom edge. Add / remove / reorder
+   lines freely; files live in MUSIC_DIR. Playback starts on the visitor's
+   first tap (browsers block sound before that) unless autoplay is false. */
+const MUSIC_DIR = './assets/music/';
+const TRACKS = [
+  { file: 'lazy-in-hell.m4a',               title: 'Lazy In Hell',                 artist: 'I Hate Models' },
+  { file: 'a-little-bit-trvcy-remix.m4a',   title: 'A Little Bit (TRVCY Remix)',   artist: 'Kaskade & Crankdat' },
+  { file: 'one-more-time-zoey808-flip.m4a', title: 'One More Time (Zoey808 Flip)', artist: 'Zoey808' },
+  { file: 'section.m4a',                    title: 'Section',                      artist: '' },
+  { file: 'give-you-love.m4a',              title: 'Give You Love',                artist: 'SLANDER, Excision, Blanke' },
+];
+const MUSIC = { autoplay: true, volume: 0.8 };
+
 /* Rows of text shown when "Details" is tapped — add / edit lines freely. */
 const DETAILS = [
   ['When',   `${EVENT.date} · ${EVENT.time}`],
@@ -359,7 +373,38 @@ function updateParticles(dt) {
    chime(tier) gets 0–3 (common → ultra); tick(step) fires on each glow upgrade. */
 const sfx = { muted: localStorage.getItem('packMuted') === '1',   // set by the Mute toggle — check it when you add audio
   crinkle() {}, rip() {}, whoosh() {}, tick(step) {}, tap() {}, chime(tier) {} };
-const unlockAudio = () => {};
+
+/* ── music player (plain <audio>, one track at a time) ──────────────────── */
+const music = (() => {
+  const el = new Audio(); el.preload = 'none'; el.volume = MUSIC.volume; el.muted = sfx.muted;
+  let i = 0, started = false, fails = 0;
+  const btn = () => $('mPlay');
+  const load = (n, play) => {
+    if (!TRACKS.length) return;
+    i = (n + TRACKS.length) % TRACKS.length; const t = TRACKS[i];
+    el.src = MUSIC_DIR + t.file; $('mTitle').textContent = t.artist ? `${t.title} — ${t.artist}` : t.title;
+    if (play) el.play().catch(() => {});
+  };
+  const sync = () => { const on = !el.paused; btn().classList.toggle('playing', on); btn().setAttribute('aria-label', on ? 'Pause' : 'Play'); };
+  el.addEventListener('play', sync); el.addEventListener('pause', sync);
+  el.addEventListener('playing', () => { fails = 0; });
+  el.addEventListener('ended', () => load(i + 1, true));
+  el.addEventListener('error', () => {      // unplayable file → skip it (but never loop forever)
+    console.warn(`[music] Could not play ${TRACKS[i] && TRACKS[i].file}`);
+    if (++fails < TRACKS.length) load(i + 1, started);
+  });
+  return {
+    el,
+    init() { $('music').classList.toggle('empty', !TRACKS.length); load(0, false); },
+    start() {       // called on the visitor's first interaction
+      if (started || !TRACKS.length) return; started = true;
+      if (MUSIC.autoplay) el.play().catch(() => { started = false; });
+    },
+    toggle() { started = true; if (el.paused) el.play().catch(() => {}); else el.pause(); },
+    step(d) { const playing = !el.paused; if (d < 0 && el.currentTime > 3) { el.currentTime = 0; return; } load(i + d, playing); },
+  };
+})();
+const unlockAudio = () => music.start();
 
 /* ── optional gyroscope tilt ───────────────────────────────────────────── */
 const gyro = { x: 0, y: 0, base: null, asked: false };
@@ -847,9 +892,15 @@ window.addEventListener('keydown', (e) => {      // desktop niceties
 /* ── DOM wiring ────────────────────────────────────────────────────────── */
 $('again').addEventListener('click', openAnother);
 $('top').textContent = `${EVENT.title} ${EVENT.subtitle} — ${EVENT.date}, ${EVENT.time}`;
-const setMuted = (m) => { sfx.muted = m; localStorage.setItem('packMuted', m ? '1' : '0'); $('mute').textContent = m ? 'Unmute' : 'Mute'; $('mute').setAttribute('aria-pressed', String(m)); };
+const setMuted = (m) => { sfx.muted = m; music.el.muted = m; localStorage.setItem('packMuted', m ? '1' : '0'); $('mute').textContent = m ? 'Unmute' : 'Mute'; $('mute').setAttribute('aria-pressed', String(m)); };
 setMuted(sfx.muted);
 $('mute').addEventListener('click', () => setMuted(!sfx.muted));
+music.init();
+$('mPlay').addEventListener('click', () => music.toggle());
+$('mNext').addEventListener('click', () => music.step(1));
+$('mPrev').addEventListener('click', () => music.step(-1));
+// browsers only allow sound after a tap / key press — start the playlist on the first one (outside the music controls)
+for (const ev of ['pointerup', 'keydown']) window.addEventListener(ev, (e) => { if (!(e.target instanceof Element && e.target.closest('#music'))) music.start(); }, true);
 $('sheetTitle').textContent = `${EVENT.title} ${EVENT.subtitle}`;
 for (const [k, v] of DETAILS) {
   const dt = document.createElement('dt'), dd = document.createElement('dd');

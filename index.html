@@ -17,20 +17,37 @@
 <!-- top edge: event line -->
 <p id="top"></p>
 
-<!-- bottom edge: counter (during reveal) / links (after reveal) + mute -->
+<!-- bottom edge: counter (during reveal) / links (after reveal), then the music controls -->
 <div id="bottom">
-  <span class="left">
-    <span id="dots" class="fade"></span>
-    <span id="actions" class="fade">
-      <button id="again" class="link" aria-label="Open another pack" title="Open another pack">
-        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20.5 3.2v4.9h-4.9"/>
-        </svg>
-      </button>
-      <button id="details" class="link">Details</button>
+  <div class="row">
+    <span class="left">
+      <span id="dots" class="fade"></span>
+      <span id="actions" class="fade">
+        <button id="again" class="link" aria-label="Open another pack" title="Open another pack">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20.5 3.2v4.9h-4.9"/>
+          </svg>
+        </button>
+        <button id="details" class="link">Details</button>
+      </span>
     </span>
-  </span>
-  <button id="mute" class="link">Mute</button>
+  </div>
+  <div class="row" id="music">
+    <span class="mctl">
+      <button id="mPrev" class="link" aria-label="Previous track" title="Previous">
+        <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg>
+      </button>
+      <button id="mPlay" class="link" aria-label="Play" title="Play / pause">
+        <svg class="i-play" viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>
+        <svg class="i-pause" viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>
+      </button>
+      <button id="mNext" class="link" aria-label="Next track" title="Next">
+        <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg>
+      </button>
+      <span id="mTitle"></span>
+    </span>
+    <button id="mute" class="link">Mute</button>
+  </div>
 </div>
 
 <!-- details: plain text -->

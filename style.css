@@ -21,10 +21,19 @@ html, body {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 #bottom {
-  position: fixed; left: 0; right: 0; bottom: calc(16px + var(--safe-b)); padding: 0 20px;
-  display: flex; justify-content: space-between; align-items: baseline; pointer-events: none;
+  position: fixed; left: 0; right: 0; bottom: calc(12px + var(--safe-b)); padding: 0 20px;
+  display: flex; flex-direction: column; gap: 2px; pointer-events: none;
 }
-#bottom .left { display: inline-flex; min-height: 18px; align-items: baseline; }
+#bottom .row { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 26px; }
+#bottom .left { display: inline-flex; align-items: baseline; }
+
+/* music: three small glyphs, the track name, and Mute */
+.mctl { display: inline-flex; align-items: center; gap: 14px; min-width: 0; flex: 1; }
+.mctl .link { padding: 7px 2px; flex: none; }
+#mTitle { color: var(--quiet); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#mPlay .i-pause, #mPlay.playing .i-play { display: none; }
+#mPlay.playing .i-pause { display: block; }
+#music.empty .mctl { visibility: hidden; }
 #dots { color: var(--quiet); font-variant-numeric: tabular-nums; }
 #actions { gap: 22px; align-items: baseline; }
 
