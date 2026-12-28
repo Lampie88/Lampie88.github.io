@@ -118,8 +118,17 @@ const SFX_DIR = './assets/sfx/';
 /* ── 8. VISIT COUNTER ────────────────────────────────────────────────────
    GoatCounter (no cookies). `code` is the first part of your dashboard
    address: https://CODE.goatcounter.com — set it to '' to switch counting off.
-   Besides page visits it records two events: "pack-opened" and "all-cards-seen". */
+   Besides page visits it records three events: "pack-opened", "all-cards-seen" and "card-shared". */
 const ANALYTICS = { code: 'lampie' };
+
+/* ── 9. SHARING ──────────────────────────────────────────────────────────
+   "Share" (shown while a card is up) makes a picture of the card with its
+   rarity, the odds of pulling it and the site name, and opens the phone's
+   share sheet with that picture, a line of text and the link.             */
+const SHARE = {
+  url:  'https://lampie.net',   // link sent with the picture
+  site: 'lampie.net',           // printed on the picture
+};
 
 /* Rows of text shown when "Details" is tapped — add / edit lines freely. */
 const DETAILS = [
@@ -924,7 +933,7 @@ function newPack(first = false) {
   pack.stripOpacity = 1; pack.tx = pack.ty = 0; pack.line.material.opacity = 0;
   pack.group.visible = true; pack.y = first ? 0 : 7.5;
   fx.glow = 0; fx.rays = 0; rim.k = 0;
-  show('actions', false); show('dots', false);
+  show('actions', false); show('dots', false); show('share', false);
   if (!first) { sfx.whoosh(); tween(pack, { y: 0 }, 1.0, { ease: ease.outCubic }).then(() => { state = 'pack'; }); }
   else state = 'pack';
 }
@@ -1027,13 +1036,13 @@ async function revealCard(i) {
   tween(c, { live: 1 }, 0.5);
   active = c;
   await wait(0.25);
-  state = 'reveal';
+  state = 'reveal'; show('share');
  
 }
 
 async function nextCard(dir = 1) {
   if (state !== 'reveal') return;
-  state = 'busy'; sfx.card();
+  state = 'busy'; sfx.card(); show('share', false);
   const c = cards[current]; c.sparkle = false;
   tween(c, { live: 0, rz: -dir * 0.5 }, 0.35);
   tween(fx, { glow: 0, rays: 0 }, 0.3); tween(rim, { k: 0 }, 0.3);
@@ -1081,11 +1090,11 @@ async function inspect(i) {
   tween(rim, { k: [0, 0, 3, 6][c.tierIdx] }, 0.5);
   tween(c, { s: 1, rz: 0, live: 1 }, 0.45, { ease: ease.outBack });
   await tween(c.group.position, { x: 0, y: 0, z: 0.8 }, 0.45);
-  state = 'inspect';
+  state = 'inspect'; show('share');
 }
 async function uninspect() {
   if (state !== 'inspect') return;
-  state = 'busy'; sfx.tap();
+  state = 'busy'; sfx.tap(); show('share', false);
   const c = active, sl = slots[cards.indexOf(c)];
   tilt.tx = tilt.ty = 0;
   tween(dimmer.material, { opacity: 0 }, 0.35); tween(fx, { glow: 0, rays: 0 }, 0.3); tween(rim, { k: 0 }, 0.3);
@@ -1100,6 +1109,60 @@ async function openAnother() {
   if (pack.strip.parent === scene) tween(pack.strip.position, { y: pack.strip.position.y + 4 }, 0.45, { ease: ease.inCubic });   // sweep the old strip off the table
   await wait(0.6);
   newPack();
+}
+
+/* ── share a card: picture (card + rarity + odds + site) → share sheet ──── */
+function cardOdds(c) {      // chance of this flyer in this finish
+  const total = TIERS.reduce((n, k) => n + RARITY_CONFIG[k].weight, 0), tierP = RARITY_CONFIG[c.tier].weight / total;
+  const inPack = PACK_MODE === 'pool' ? Math.min(1, CARDS_PER_PACK / FLYERS.length) : 1;      // is this flyer in a given pack at all?
+  const pct = tierP * 100;
+  return { tierPct: `${pct < 10 ? +pct.toFixed(1) : Math.round(pct)}%`, packs: Math.max(1, Math.round(1 / (inPack * tierP))) };
+}
+function cardPicture(c) {      // the scene as it looks right now, card squared up, with the caption drawn on
+  const tier = RARITY_CONFIG[c.tier], odds = cardOdds(c), keep = c.group.rotation.clone();
+  c.group.rotation.set(-0.05, 0.14, 0);
+  if (c.overlayMat) { nrm.set(0, 0, 1).applyEuler(c.group.rotation); c.overlayMat.uniforms.uTilt.value.set(nrm.x, nrm.y); }
+  renderer.render(scene, camera);
+  const W = canvas.width, H = canvas.height, k = W / vp.w, out = document.createElement('canvas'); out.width = W; out.height = H;
+  const g = out.getContext('2d'), ink = `rgb(${theme.ink})`, quiet = `rgba(${theme.ink},.6)`, mono = 'ui-monospace,"SF Mono",Menlo,Consolas,monospace';
+  g.fillStyle = theme.dark ? '#141414' : '#F4F3EF'; g.fillRect(0, 0, W, H);
+  if ($('viz').width) g.drawImage($('viz'), 0, 0, W, H);
+  g.drawImage(canvas, 0, 0, W, H);      // must be read straight after the render, before the browser clears it
+  c.group.rotation.copy(keep);
+  const line = (text, y, px, col, weight = 400) => {
+    g.font = `${weight} ${px * k}px ${mono}`; g.fillStyle = col; g.textAlign = 'center'; g.textBaseline = 'middle';
+    if ('letterSpacing' in g) g.letterSpacing = `${px * 0.08 * k}px`;
+    let t = text; while (g.measureText(t).width > W - 36 * k && t.length > 8) t = t.slice(0, -2);
+    g.fillText(t === text ? t : t + '…', W / 2, y);
+  };
+  line(`${EVENT.title} ${EVENT.subtitle} — ${EVENT.date}, ${EVENT.time}`.toUpperCase(), 28 * k, 11, quiet);
+  const y0 = H * 0.875;
+  line(`${c.flyer.name} — ${tier.label}`.toUpperCase(), y0, 14, ink, 700);
+  line(`${tier.finish} · ${odds.tierPct} of cards · 1 in ${odds.packs} packs`, y0 + 22 * k, 11, quiet);
+  line(SHARE.site, H - 30 * k, 14, ink, 700);
+  return out;
+}
+let shareBusy = false;
+const shareIcon = $('share').innerHTML;
+async function shareCard() {
+  const c = active; if (!c || shareBusy || (state !== 'reveal' && state !== 'inspect')) return;
+  shareBusy = true; sfx.tap();
+  const tier = RARITY_CONFIG[c.tier], odds = cardOdds(c), btn = $('share');
+  const say = (t) => { btn.textContent = t; setTimeout(() => { btn.innerHTML = shareIcon; }, 2200); };      // brief note in place of the icon
+  try {
+    const blob = await new Promise((res) => cardPicture(c).toBlob(res, 'image/jpeg', 0.92));
+    const name = `decadence-pregame-${c.flyer.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.jpg`;
+    const file = new File([blob], name, { type: 'image/jpeg' });
+    const text = `I pulled ${c.flyer.name} — ${tier.label} (${tier.finish}), a 1 in ${odds.packs} packs pull. ${EVENT.title[0]}${EVENT.title.slice(1).toLowerCase()} ${EVENT.subtitle[0]}${EVENT.subtitle.slice(1).toLowerCase()}, ${EVENT.date}, ${EVENT.time}. Open a pack: ${SHARE.url}`;
+    track('card-shared');
+    if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], text });      // phone share sheet
+    else {      // computers without a share sheet: save the picture and copy the text + link
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      let copied = false; try { await navigator.clipboard.writeText(text); copied = true; } catch (e) { /* clipboard blocked */ }
+      say(copied ? 'Saved · link copied' : 'Picture saved');
+    }
+  } catch (e) { if (!e || e.name !== 'AbortError') { console.warn('[share]', e); say('Could not share'); } }
+  shareBusy = false;
 }
 
 /* ── pointer input (one handler for mouse + touch) ─────────────────────── */
@@ -1187,22 +1250,23 @@ window.addEventListener('keydown', (e) => {      // desktop niceties
 
 /* ── DOM wiring ────────────────────────────────────────────────────────── */
 $('again').addEventListener('click', openAnother);
+$('share').addEventListener('click', shareCard);
 $('top').textContent = `${EVENT.title} ${EVENT.subtitle} — ${EVENT.date}, ${EVENT.time}`;
-const setMuted = (m) => { sfx.muted = m; music.el.muted = m; localStorage.setItem('packMuted', m ? '1' : '0'); $('mute').textContent = m ? 'Unmute' : 'Mute'; $('mute').setAttribute('aria-pressed', String(m)); };
+const setMuted = (m) => { sfx.muted = m; music.el.muted = m; localStorage.setItem('packMuted', m ? '1' : '0'); $('mute').classList.toggle('on', m); $('mute').setAttribute('aria-label', m ? 'Unmute' : 'Mute'); $('mute').setAttribute('aria-pressed', String(m)); };
 setMuted(sfx.muted);
 $('mute').addEventListener('click', () => setMuted(!sfx.muted));
 music.init();
-// light / dark: follows the device setting until the visitor picks one. The pack and cards are lit by the scene, so they look the same in both.
+// light / dark: starts light; the visitor's choice is remembered. The pack and cards are lit by the scene, so they look the same in both.
 function applyTheme(dark, save) {
   theme.dark = dark; theme.ink = dark ? '237,236,232' : '26,26,26';
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   const bg = dark ? '#141414' : '#F4F3EF';
   dimmer.material.color.set(bg); document.querySelector('meta[name="theme-color"]').setAttribute('content', bg);
-  $('theme').textContent = dark ? 'Light' : 'Dark'; $('theme').setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
+  $('theme').classList.toggle('on', dark); $('theme').setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
   if (save) localStorage.setItem('packTheme', dark ? 'dark' : 'light');
   viz.refresh();
 }
-{ const saved = localStorage.getItem('packTheme'); applyTheme(saved ? saved === 'dark' : !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches), false); }
+{ const saved = localStorage.getItem('packTheme'); applyTheme(saved === 'dark', false); }
 $('theme').addEventListener('click', () => { sfx.tap(); applyTheme(!theme.dark, true); });
 $('mPlay').addEventListener('click', () => music.toggle());
 $('mNext').addEventListener('click', () => music.step(1));
@@ -1334,5 +1398,5 @@ requestAnimationFrame(() => { frame(); $('loader').classList.add('done'); });
 FLYERS.forEach((f, i) => setTimeout(() => loadFlyer(f.file), 1500 + i * 250));   // warm the cache for later packs
 
 // handy for debugging from the console
-window.__pack = { get state() { return state; }, get cards() { return cards.map((c) => `${c.flyer.name} — ${c.tier}`); }, completeRip, nextCard, tilt, RARITY_CONFIG,
+window.__pack = { cardPicture: () => cardPicture(active).toDataURL('image/jpeg', 0.8), get state() { return state; }, get cards() { return cards.map((c) => `${c.flyer.name} — ${c.tier}`); }, completeRip, nextCard, tilt, RARITY_CONFIG,
   async step(sec) { for (let i = 0; i < sec * 60; i++) { tick(1 / 60); await null; await null; } return state; } };   // advance time manually (testing)

@@ -47,7 +47,6 @@ html, body {
 .mctl { display: inline-flex; align-items: center; gap: 2px; min-width: 0; margin-left: -12px; }
 .vctl { display: inline-flex; align-items: center; min-width: 0; }
 #mVol { width: 64px; flex: 0 1 64px; }
-#theme { color: var(--quiet); min-height: 36px; padding: 0 0 0 12px; touch-action: manipulation; }
 
 /* thin range bars (scrub + volume): a hairline with a small dot, filled up to --p */
 .bar {
@@ -63,7 +62,12 @@ html, body {
 .bar:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--line); }
 .mctl .link { width: 40px; height: 36px; padding: 0; justify-content: center; flex: none; touch-action: manipulation; }   /* finger-sized targets */
 .mctl .link svg { width: 15px; height: 15px; }
-#mute { min-height: 36px; padding: 0 0 0 12px; touch-action: manipulation; }
+/* icon toggles (sound, light/dark): .i-a shows normally, .i-b once the button has .on */
+.ico { width: 36px; height: 36px; padding: 0; justify-content: center; flex: none; touch-action: manipulation; color: var(--quiet); }
+.ico .i-b, .ico.on .i-a { display: none; }
+.ico.on .i-b { display: block; }
+.vctl { margin-right: -10px; }
+#mVol { margin-right: 4px; }
 #music.loading #mTitle { animation: buffering 1s ease-in-out infinite; }
 @keyframes buffering { 50% { opacity: .3; } }
 #mTitle { color: var(--quiet); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -72,6 +76,7 @@ html, body {
 #music.empty .mctl, #music.empty .trow, #music.empty .bar, #music.empty #mSeek { visibility: hidden; }
 #dots { color: var(--quiet); font-variant-numeric: tabular-nums; }
 #actions { gap: 22px; align-items: baseline; }
+#share { margin-left: auto; min-width: 40px; min-height: 36px; justify-content: flex-end; touch-action: manipulation; }
 
 .fade { display: none; }
 .fade.show { display: inline-flex; animation: appear .5s ease both; }
@@ -84,7 +89,6 @@ html, body {
 }
 .link:hover, .link:focus-visible { opacity: .5; outline: none; }
 .link svg { display: block; }
-#mute { color: var(--quiet); }
 
 /* ── details: plain text on the backdrop ────────────────────────────────── */
 #sheet {
