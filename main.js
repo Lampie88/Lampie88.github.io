@@ -23,6 +23,7 @@ const FLYERS = [
   { file: '4-4235.webp',     name: 'Blocky'     },
   { file: '5-4232.webp',     name: 'Signal'     },
   { file: '6-4234.webp',     name: 'Gradient'   },
+  { file: 'Poster.webp',     name: 'Poster'     },
 ];
 
 /* ── 2. PACK CONTENTS ────────────────────────────────────────────────────
