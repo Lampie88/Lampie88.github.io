@@ -479,6 +479,8 @@ function sfxUnlock() {       // must run inside a tap / key press
     const len = a.sampleRate, buf = a.createBuffer(1, len, len), d = buf.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     audio.noise = buf;
+    music.route(a);
+    a.onstatechange = () => { if (a.state !== 'running' && !document.hidden) a.resume().catch(() => {}); };      // keep it awake (the music may be running through it)
     for (const [name, file] of Object.entries(SFX.files)) {     // optional recorded replacements
       if (file) fetch(SFX_DIR + file).then((r) => r.arrayBuffer()).then((b) => a.decodeAudioData(b)).then((b) => { audio.buffers[name] = b; })
         .catch(() => console.warn(`[sfx] Could not load ${SFX_DIR + file} — using the built-in sound`));
@@ -631,8 +633,13 @@ const viz = (() => {
 const music = (() => {
   const el = new Audio(); el.preload = 'metadata'; el.muted = sfx.muted;
   let i = 0, started = false, fails = 0, dragging = false;
-  // volume: iPhones ignore a page's volume setting (only the side buttons work there), so the bar is hidden on them
-  const canVol = (() => { try { const a = new Audio(); a.volume = 0.5; return a.volume === 0.5; } catch (e) { return false; } })();
+  // volume: iPhones / iPads ignore a page's volume setting, so there the music is passed through a Web Audio
+  // volume stage instead (see route()). That needs the "audio session" feature (iOS 16.4+), which also keeps
+  // sound playing with the ringer switched off; on older iPhones the bar is hidden.
+  const iOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const canVol = iOS ? 'audioSession' in navigator && SFX.enabled
+    : (() => { try { const a = new Audio(); a.volume = 0.5; return a.volume === 0.5; } catch (e) { return false; } })();
+  let gain = null;
   let level = parseFloat(localStorage.getItem('packVol')); if (!(level >= 0 && level <= 1)) level = MUSIC.volume;
   if (!canVol) level = MUSIC.volume;
   el.volume = level;
@@ -664,7 +671,7 @@ const music = (() => {
     el.currentTime = clamp(el.currentTime + (e.key === 'ArrowRight' ? 5 : -5), 0, el.duration - 0.25); e.stopPropagation();
   });
   const setVolume = (v) => {
-    level = clamp(v, 0, 1); el.volume = level; if (audio.out) audio.out.gain.value = sfxGain();
+    level = clamp(v, 0, 1); el.volume = level; if (gain) gain.gain.value = level; if (audio.out) audio.out.gain.value = sfxGain();
     vol.value = Math.round(level * 100); vol.style.setProperty('--p', `${level * 100}%`); localStorage.setItem('packVol', String(level));
   };
   vol.hidden = !canVol; vol.addEventListener('input', () => setVolume(vol.value / 100));
@@ -687,6 +694,14 @@ const music = (() => {
   });
   return {
     el, setVolume,
+    route(ctx) {      // iPhone / iPad only, once, from the first tap: music → volume stage → speakers
+      if (!iOS || !canVol || gain) return;
+      try {
+        navigator.audioSession.type = 'playback';
+        const g = ctx.createGain(); g.gain.value = level;
+        ctx.createMediaElementSource(el).connect(g).connect(ctx.destination); gain = g;
+      } catch (e) { console.warn('[music] volume stage unavailable', e); }
+    },
     get level() { return level; },
     get file() { return TRACKS[i] ? TRACKS[i].file : ''; },
     init() { $('music').classList.toggle('empty', !TRACKS.length); setVolume(level); load(0, false); paint(); },
