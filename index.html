@@ -25,7 +25,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">   <!-- pixel type printed on the pack -->
-<link rel="stylesheet" href="style.css?v=12271337">
+<script>/* pick light / dark before first paint: saved choice, else the device setting */
+(function(){var t;try{t=localStorage.getItem('packTheme')}catch(e){}if(!t)t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t;})();</script>
+<link rel="stylesheet" href="style.css?v=12272100">
 </head>
 <body>
 
@@ -37,7 +39,7 @@
 <!-- top edge: event line -->
 <p id="top"></p>
 
-<!-- bottom edge: counter (during reveal) / links (after reveal), then the music controls -->
+<!-- bottom edge: counter (during reveal) / links (after reveal) + light/dark, then the music: title + clock, scrub bar, controls + volume -->
 <div id="bottom">
   <div class="row">
     <span class="left">
@@ -51,8 +53,17 @@
         <button id="details" class="link">Details</button>
       </span>
     </span>
+    <button id="theme" class="link">Dark</button>
   </div>
-  <div class="row" id="music">
+  <div id="music">
+  <div class="row trow">
+    <span id="mTitle"></span>
+    <span id="mTime">0:00 / –:––</span>
+  </div>
+  <div class="row">
+    <input id="mSeek" class="bar" type="range" min="0" max="1000" step="1" value="0" aria-label="Seek through the track">
+  </div>
+  <div class="row">
     <span class="mctl">
       <button id="mPrev" class="link" aria-label="Previous track" title="Previous">
         <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg>
@@ -64,9 +75,12 @@
       <button id="mNext" class="link" aria-label="Next track" title="Next">
         <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg>
       </button>
-      <span id="mTitle"></span>
     </span>
-    <button id="mute" class="link">Mute</button>
+    <span class="vctl">
+      <input id="mVol" class="bar" type="range" min="0" max="100" step="1" value="80" aria-label="Volume">
+      <button id="mute" class="link">Mute</button>
+    </span>
+  </div>
   </div>
 </div>
 
@@ -82,6 +96,6 @@
 
 <div id="loader"></div>
 
-<script type="module" src="main.js?v=12271337"></script>
+<script type="module" src="main.js?v=12272100"></script>
 </body>
 </html>

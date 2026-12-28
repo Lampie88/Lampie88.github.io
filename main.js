@@ -60,12 +60,13 @@ const EVENT = {
 };
 
 /* ── 5. MOTION / EFFECTS ─────────────────────────────────────────────────
-   The look is deliberately understated. Flip these on for a louder reveal. */
+   Common cards land quietly. Anything rarer gets a show that scales with
+   the tier: colour halo, expanding ring, sparks, a light sweep across the
+   card and a ripple through the background dots.                          */
 const FX = {
-  particles: false,   // sparks on the tear + bursts on each reveal
-  glow:      false,   // coloured light pool + rim light behind the card
-  flash:     false,   // full-screen light burst on rip / rare pulls
-  shake:     0,       // camera shake amount (0 = none, 1 = full)
+  pulls:     true,    // the show for uncommon / rare / ultra pulls (false = every card lands quietly)
+  ripSparks: false,   // sparks along the tear when the pack opens
+  shake:     0.35,    // camera shake on rare + ultra pulls (0 = none, 1 = full)
 };
 
 /* ── 6. MUSIC ────────────────────────────────────────────────────────────
@@ -143,6 +144,8 @@ const ease = {
   outBack: (t) => 1 + 2.2 * Math.pow(t - 1, 3) + 1.2 * Math.pow(t - 1, 2),
   linear: (t) => t,
 };
+
+const theme = { dark: false, ink: '26,26,26' };   // set by applyTheme() further down
 
 /* ── visit counter (GoatCounter) ────────────────────────────────────────── */
 const isLocal = ['localhost', '127.0.0.1', ''].includes(location.hostname);       // don't count your own testing
@@ -346,15 +349,29 @@ const cardBackTex = canvasTex(512, 640, (g, W, H) => {
 });
 
 /* ── background: stars, glow, rays, dimmer ─────────────────────────────── */
-const mkSprite = (tex, order) => {
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
-  s.renderOrder = order; scene.add(s); return s;
+const mkSprite = (tex, order) => {      // plain (not additive) blending, so the colour reads on a light backdrop as well as a dark one
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }));
+  s.renderOrder = order; s.visible = false; scene.add(s); return s;
 };
 const glow = mkSprite(glowTex, 2), rays = mkSprite(raysTex, 2);
-glow.visible = rays.visible = FX.glow;
+// expanding rings that go out from behind a rarer card as it lands
+const ringTex = canvasTex(256, 256, (g) => {
+  const r = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+  r.addColorStop(0, 'rgba(255,255,255,0)'); r.addColorStop(0.8, 'rgba(255,255,255,0)'); r.addColorStop(0.92, 'rgba(255,255,255,1)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 256, 256);
+});
+const rings = [0, 1].map(() => {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: ringTex, transparent: true, opacity: 0, depthWrite: false }));
+  m.position.z = -0.2; m.renderOrder = 2; m.visible = false; scene.add(m); return m;
+});
+function ringOut(i, color, size, dur, delay = 0) {
+  const m = rings[i]; m.material.color.set(color); m.scale.set(1.6, 1.6, 1); m.material.opacity = 0; m.visible = true;
+  tween(m.scale, { x: size, y: size }, dur, { delay, ease: ease.outCubic, onUpdate: (e, p) => { m.material.opacity = 0.75 * (1 - p); } }).then(() => { m.visible = false; });
+}
 const fx = { glow: 0, glowScale: 7, rays: 0, z: -0.8 };
+// veil over the table while one card is inspected — it sits just above the dealt cards, well below the inspected one, so a tilted card never dips through it
 const dimmer = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshBasicMaterial({ color: 0xf4f3ef, transparent: true, opacity: 0, depthWrite: false, toneMapped: false }));
-dimmer.position.z = 0.4; dimmer.renderOrder = 1; scene.add(dimmer);
+dimmer.position.z = -0.3; dimmer.renderOrder = 1; scene.add(dimmer);
 
 /* ── soft contact shadows ──────────────────────────────────────────────────
    Each pack/card owns two blurred quads on the table: a tight "contact"
@@ -371,7 +388,7 @@ const shadowSharpTex = shadowTexture(SH_SHARP, 9), shadowSoftTex = shadowTexture
 const shadowGeo = new THREE.PlaneGeometry(1, 1);
 function makeShadow() {
   const group = new THREE.Group();
-  const mk = (tex) => new THREE.Mesh(shadowGeo, new THREE.MeshBasicMaterial({ map: tex, color: 0x1a1a1a, transparent: true, opacity: 0, depthWrite: false }));
+  const mk = (tex) => new THREE.Mesh(shadowGeo, new THREE.MeshBasicMaterial({ map: tex, color: 0x000000, transparent: true, opacity: 0, depthWrite: false }));
   const contact = mk(shadowSharpTex), soft = mk(shadowSoftTex); soft.position.z = 0.0015;
   group.add(contact, soft); group.visible = false; scene.add(group);
   return { group, contact, soft };
@@ -389,38 +406,44 @@ function placeShadow(sh, pos, w, h, rx, ry, rz, level = 0) {
 const packShadow = makeShadow(), stripShadow = makeShadow();
 
 /* ── particles (one pooled Points cloud for sparks / bursts / gold dust) ─ */
+const sparkTex = canvasTex(64, 64, (g) => {      // small four-point glint
+  g.translate(32, 32);
+  const r = g.createRadialGradient(0, 0, 0, 0, 0, 11);
+  r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = r; g.fillRect(-12, -12, 24, 24); g.fillStyle = '#fff';
+  for (let k = 0; k < 2; k++) { g.beginPath(); g.moveTo(0, -31); g.lineTo(3.2, 0); g.lineTo(0, 31); g.lineTo(-3.2, 0); g.fill(); g.rotate(Math.PI / 2); }
+});
 const P_MAX = 700;
-const P = { pos: new Float32Array(P_MAX * 3), col: new Float32Array(P_MAX * 3), vel: new Float32Array(P_MAX * 3), base: new Float32Array(P_MAX * 3),
+const P = { pos: new Float32Array(P_MAX * 3), col: new Float32Array(P_MAX * 4), vel: new Float32Array(P_MAX * 3),
   life: new Float32Array(P_MAX), max: new Float32Array(P_MAX), grav: new Float32Array(P_MAX), i: 0 };
 const pGeo = new THREE.BufferGeometry();
 pGeo.setAttribute('position', new THREE.BufferAttribute(P.pos, 3));
-pGeo.setAttribute('color', new THREE.BufferAttribute(P.col, 3));
-const pMesh = new THREE.Points(pGeo, new THREE.PointsMaterial({ size: 0.13, map: glowTex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+pGeo.setAttribute('color', new THREE.BufferAttribute(P.col, 4));      // RGBA: each spark fades through its own alpha
+const pMesh = new THREE.Points(pGeo, new THREE.PointsMaterial({ size: 0.2, map: sparkTex, vertexColors: true, transparent: true, depthWrite: false }));
 pMesh.frustumCulled = false; pMesh.renderOrder = 3; scene.add(pMesh);
-for (let i = 0; i < P_MAX; i++) P.pos[i * 3 + 1] = 999;   // park unused particles off-screen (at the origin they showed up as a dark dot)
-pMesh.visible = FX.particles;
+for (let i = 0; i < P_MAX; i++) P.pos[i * 3 + 1] = 999;   // park unused particles off-screen
 const _c = new THREE.Color();
 function emit(x, y, z, vx, vy, vz, color, life, grav = 2.5) {
-  if (!FX.particles) return;
   const i = P.i; P.i = (P.i + 1) % P_MAX; _c.set(color);
-  P.pos.set([x, y, z], i * 3); P.vel.set([vx, vy, vz], i * 3); P.base.set([_c.r, _c.g, _c.b], i * 3);
+  if (!theme.dark) _c.offsetHSL(0, 0, -0.14);      // a touch deeper so sparks show against the light backdrop
+  P.pos.set([x, y, z], i * 3); P.vel.set([vx, vy, vz], i * 3); P.col.set([_c.r, _c.g, _c.b, 1], i * 4);
   P.life[i] = P.max[i] = life; P.grav[i] = grav;
 }
+const sparkCol = (color) => (theme.dark && Math.random() < 0.25 ? '#ffffff' : color);      // white glints only read on the dark backdrop
 function burst(x, y, z, n, color, speed = 4, life = 0.9, grav = 2.5) {
   for (let k = 0; k < n; k++) {
     const a = rand(0, Math.PI * 2), s = speed * rand(0.25, 1);
-    emit(x, y, z, Math.cos(a) * s, Math.sin(a) * s, rand(-0.5, 1.5), Math.random() < 0.25 ? '#ffffff' : color, life * rand(0.5, 1), grav);
+    emit(x, y, z, Math.cos(a) * s, Math.sin(a) * s, rand(-0.5, 1.5), sparkCol(color), life * rand(0.5, 1), grav);
   }
 }
 function updateParticles(dt) {
   for (let i = 0; i < P_MAX; i++) {
     if (P.life[i] <= 0) continue;
     P.life[i] -= dt; const j = i * 3;
-    if (P.life[i] <= 0) { P.col[j] = P.col[j + 1] = P.col[j + 2] = 0; P.pos[j + 1] = 999; continue; }
+    if (P.life[i] <= 0) { P.col[i * 4 + 3] = 0; P.pos[j + 1] = 999; continue; }
     P.vel[j + 1] -= P.grav[i] * dt;
     P.pos[j] += P.vel[j] * dt; P.pos[j + 1] += P.vel[j + 1] * dt; P.pos[j + 2] += P.vel[j + 2] * dt;
-    const k = Math.min(1, (P.life[i] / P.max[i]) * 1.6);
-    P.col[j] = P.base[j] * k; P.col[j + 1] = P.base[j + 1] * k; P.col[j + 2] = P.base[j + 2] * k;
+    P.col[i * 4 + 3] = Math.min(1, (P.life[i] / P.max[i]) * 1.6);
   }
   pGeo.attributes.position.needsUpdate = true; pGeo.attributes.color.needsUpdate = true;
 }
@@ -432,7 +455,7 @@ function sfxUnlock() {       // must run inside a tap / key press
   if (!audio.ctx) {
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     const a = (audio.ctx = new AC());
-    audio.out = a.createGain(); audio.out.gain.value = SFX.volume; audio.out.connect(a.destination);
+    audio.out = a.createGain(); audio.out.gain.value = sfxGain(); audio.out.connect(a.destination);
     const len = a.sampleRate, buf = a.createBuffer(1, len, len), d = buf.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     audio.noise = buf;
@@ -443,6 +466,7 @@ function sfxUnlock() {       // must run inside a tap / key press
   }
   if (audio.ctx.state === 'suspended') audio.ctx.resume();
 }
+const sfxGain = () => SFX.volume * (music.level / (MUSIC.volume || 1));      // the volume bar scales the effects along with the music
 const sfxReady = () => SFX.enabled && audio.ctx && audio.ctx.state === 'running' && !sfx.muted;
 function playFile(name, gain = 1, rate = 1, delay = 0) {       // returns true if a recorded file handled it
   const b = audio.buffers[name]; if (!b) return false;
@@ -510,12 +534,14 @@ const sfx = {
 const viz = (() => {
   const cv = $('viz'), g = cv && cv.getContext('2d'), cache = new Map();
   const N = VIZ.bands, level = new Float32Array(N), HIST = 96, bassHist = new Float32Array(HIST);
-  let data = null, w = 0, h = 0, dpr = 1, live = false, dirty = true, hi = 0, acc = 0;
+  let data = null, w = 0, h = 0, dpr = 1, live = false, dirty = true, hi = 0, acc = 0, pulses = [];
   const fit = () => {      // checked every frame: phones change the viewport as the address bar hides/shows
     const d = Math.min(window.devicePixelRatio || 1, 2), nw = Math.round(cv.clientWidth * d), nh = Math.round(cv.clientHeight * d);
     if (nw && nh && (nw !== w || nh !== h || d !== dpr)) { w = cv.width = nw; h = cv.height = nh; dpr = d; dirty = true; }
   };
   return {
+    refresh() { dirty = true; },      // redraw once (theme changed)
+    pulse(color, power = 1, delay = 0) { if (VIZ.enabled && VIZ.dots && cv) pulses.push({ color, power, t: -delay, dur: 1.5 }); },      // coloured ring through the dots, out from the card
     load(file) {         // fetch <track>.viz (once) when a track is selected
       data = null; if (!VIZ.enabled || !cv) return;
       const url = MUSIC_DIR + file.replace(/\.[^.]+$/, '') + '.viz';
@@ -538,14 +564,16 @@ const viz = (() => {
       // rolling history of the bass, sampled ~60×/s, so the ripple can travel outward over time
       acc += dt; while (acc >= 1 / 60) { acc -= 1 / 60; hi = (hi + 1) % HIST; bassHist[hi] = Math.pow(bass, 2.2); }
       let ripple = false; for (let i = 0; i < HIST; i++) if (bassHist[i] > 0.003) { ripple = true; break; }
-      if (!any && !ripple && !live && !dirty) return;          // nothing moving → leave the last frame up
-      live = any || ripple; dirty = false;
+      for (const p of pulses) p.t += dt;
+      pulses = pulses.filter((p) => p.t < p.dur);
+      if (!any && !ripple && !pulses.length && !live && !dirty) return;          // nothing moving → leave the last frame up
+      live = any || ripple || pulses.length > 0; dirty = false;
       g.clearRect(0, 0, w, h);
 
       if (VIZ.dots) {      // dot grid: always faintly there; each bass hit sends a ring of larger dots out from bottom-centre
         const gap = VIZ.dotGap * dpr, base = 1.05 * dpr, cols = Math.ceil(w / gap), rows = Math.ceil(h / gap);
         const ox = (w - (cols - 1) * gap) / 2, oy = (h - (rows - 1) * gap) / 2, reach = Math.hypot(w / 2, h);
-        g.fillStyle = `rgba(26,26,26,${VIZ.dotOpacity})`; g.beginPath();
+        g.fillStyle = `rgba(${theme.ink},${VIZ.dotOpacity})`; g.beginPath();
         for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
           const x = ox + c * gap, y = oy + r * gap, dist = Math.hypot(x - w / 2, h - y) / reach;      // 0 at bottom-centre → 1 at the far corners
           const past = bassHist[(hi - Math.round(dist * (HIST - 1)) + HIST * 2) % HIST];
@@ -553,10 +581,23 @@ const viz = (() => {
           g.moveTo(x + rad, y); g.arc(x, y, rad, 0, 6.2832);
         }
         g.fill();
+        const far = Math.hypot(w / 2, h / 2) * 1.08, band = 64 * dpr;
+        for (const p of pulses) {      // rarity ripple: a ring of coloured dots travelling out from the card
+          if (p.t < 0) continue;
+          const q = p.t / p.dur, R = (1 - Math.pow(1 - q, 2.2)) * far;
+          g.fillStyle = p.color; g.globalAlpha = Math.min(1, (1 - q) * 1.4); g.beginPath();
+          for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+            const x = ox + c * gap, y = oy + r * gap, k = 1 - Math.abs(Math.hypot(x - w / 2, y - h / 2) - R) / band;
+            if (k <= 0.05) continue;
+            const rad = (1 + k * 3.4 * p.power) * dpr;
+            g.moveTo(x + rad, y); g.arc(x, y, rad, 0, 6.2832);
+          }
+          g.fill(); g.globalAlpha = 1;
+        }
       }
       if (any) {           // bars: bass in the middle, treble toward both edges, rising from the bottom
         const bars = N * 2, step = w / bars, bw = Math.max(2, step * 0.42), maxH = h * VIZ.height;
-        g.fillStyle = `rgba(26,26,26,${VIZ.opacity})`;
+        g.fillStyle = `rgba(${theme.ink},${VIZ.opacity})`;
         for (let j = 0; j < bars; j++) {
           const b = j < N ? N - 1 - j : j - N, bh = Math.pow(level[b], 1.4) * maxH;
           if (bh > 0.5) g.fillRect(j * step + (step - bw) / 2, h - bh, bw, bh);
@@ -568,8 +609,28 @@ const viz = (() => {
 
 /* ── music player (plain <audio>, one track at a time) ──────────────────── */
 const music = (() => {
-  const el = new Audio(); el.preload = 'none'; el.volume = MUSIC.volume; el.muted = sfx.muted;
-  let i = 0, started = false, fails = 0;
+  const el = new Audio(); el.preload = 'metadata'; el.muted = sfx.muted;
+  let i = 0, started = false, fails = 0, dragging = false;
+  // volume: iPhones ignore a page's volume setting (only the side buttons work there), so the bar is hidden on them
+  const canVol = (() => { try { const a = new Audio(); a.volume = 0.5; return a.volume === 0.5; } catch (e) { return false; } })();
+  let level = parseFloat(localStorage.getItem('packVol')); if (!(level >= 0 && level <= 1)) level = MUSIC.volume;
+  if (!canVol) level = MUSIC.volume;
+  el.volume = level;
+  const seek = $('mSeek'), vol = $('mVol');
+  const fmt = (s) => (isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '–:––');
+  const paint = (at) => {      // scrub bar + clock; `at` = position being dragged to
+    const d = el.duration, known = d > 0 && isFinite(d), t = at != null ? at : el.currentTime, p = known ? clamp(t / d, 0, 1) : 0;
+    if (at == null) seek.value = Math.round(p * 1000);
+    seek.style.setProperty('--p', `${p * 100}%`); $('mTime').textContent = `${fmt(known ? t : 0)} / ${fmt(known ? d : NaN)}`;
+  };
+  for (const ev of ['timeupdate', 'durationchange', 'loadedmetadata', 'emptied', 'seeked']) el.addEventListener(ev, () => { if (!dragging) paint(); });
+  seek.addEventListener('input', () => { dragging = true; if (el.duration > 0) paint((seek.value / 1000) * el.duration); });
+  seek.addEventListener('change', () => { if (el.duration > 0 && isFinite(el.duration)) el.currentTime = (seek.value / 1000) * el.duration; dragging = false; paint(); });
+  const setVolume = (v) => {
+    level = clamp(v, 0, 1); el.volume = level; if (audio.out) audio.out.gain.value = sfxGain();
+    vol.value = Math.round(level * 100); vol.style.setProperty('--p', `${level * 100}%`); localStorage.setItem('packVol', String(level));
+  };
+  vol.hidden = !canVol; vol.addEventListener('input', () => setVolume(vol.value / 100));
   const btn = () => $('mPlay');
   const load = (n, play) => {
     if (!TRACKS.length) return;
@@ -588,9 +649,10 @@ const music = (() => {
     if (++fails < TRACKS.length) load(i + 1, started);
   });
   return {
-    el,
+    el, setVolume,
+    get level() { return level; },
     get file() { return TRACKS[i] ? TRACKS[i].file : ''; },
-    init() { $('music').classList.toggle('empty', !TRACKS.length); load(0, false); },
+    init() { $('music').classList.toggle('empty', !TRACKS.length); setVolume(level); load(0, false); paint(); },
     start() {       // called on the visitor's first interaction
       if (started || !TRACKS.length) return; started = true;
       if (MUSIC.autoplay) el.play().catch(() => { started = false; });
@@ -677,7 +739,7 @@ const edgeGeo = new THREE.ExtrudeGeometry(cardShape, { depth: CARD_T, bevelEnabl
    the flyer text underneath stays legible on every tier. */
 const OVERLAY_FRAG = /* glsl */`
 precision highp float;
-uniform float uKind, uTime, uStrength; uniform vec2 uTilt; uniform sampler2D uMap; varying vec2 vUv;
+uniform float uKind, uTime, uStrength, uFlash; uniform vec2 uTilt; uniform sampler2D uMap; varying vec2 vUv;
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 vec3 rainbow(float h){ return 0.5 + 0.5 * cos(6.28318 * (h + vec3(0.0, 0.33, 0.67))); }
 void main(){
@@ -707,6 +769,9 @@ void main(){
     col = (gold * (band * 0.30 + band2 * 0.14) + vec3(1.0, 0.92, 0.7) * tw * 0.6) * mix(1.0, 0.5, smoothstep(0.6, 0.95, lum)) * (1.0 - frame);
     col += gold * frame * (0.5 + 0.9 * band + 0.5 * band2);
   }
+  // one bright band that crosses the card as it lands (uFlash runs 0 → 1)
+  float fl = exp(-pow(uv.x * 0.7 + uv.y * 0.5 - (uFlash * 1.9 - 0.35), 2.0) * 70.0) * sin(uFlash * 3.14159);
+  col += vec3(1.0, 0.98, 0.94) * fl * 0.55;
   gl_FragColor = vec4(col * uStrength, 1.0);
 }`;
 const OVERLAY_VERT = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
@@ -736,7 +801,7 @@ function makeCard(flyer, tier, map, index) {
   const kind = TIERS.indexOf(tier);
   if (kind > 0) {
     overlayMat = new THREE.ShaderMaterial({ vertexShader: OVERLAY_VERT, fragmentShader: OVERLAY_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      uniforms: { uKind: { value: Math.min(kind, 3) }, uTime: { value: 0 }, uStrength: { value: 1 }, uTilt: { value: new THREE.Vector2() }, uMap: { value: map } } });
+      uniforms: { uKind: { value: Math.min(kind, 3) }, uTime: { value: 0 }, uStrength: { value: 1 }, uFlash: { value: 0 }, uTilt: { value: new THREE.Vector2() }, uMap: { value: map } } });
     const ov = new THREE.Mesh(faceGeo, overlayMat); ov.position.z = CARD_T / 2 + 0.004; group.add(ov);
   }
   front.userData.cardIndex = index;
@@ -815,7 +880,7 @@ const show = (id, on = true) => $(id).classList.toggle('show', on);
 function buildDots() { $('dots').textContent = ''; }
 function setDot(i) { $('dots').textContent = `${i + 1} / ${cards.length}`; }   // quiet card counter
 function flash({ color = '#9fe9ff', y = 0.45, opacity = 0.95, dur = 0.55, streak = true } = {}) {
-  if (!FX.flash || !$('flash')) return;
+  if (!$('flash')) return;
   for (const id of ['flash']) {
     const el = $(id); el.style.setProperty('--fc', color); el.style.setProperty('--fy', `${y * 100}%`);
     el.style.setProperty('--fo', opacity); el.style.setProperty('--fd', `${dur}s`);
@@ -854,11 +919,11 @@ async function completeRip() {
   sfx.rip();
   const a = worldToScreen(pack.group.localToWorld(v3.set(0, pack.tearY, 0)));
   flash({ color: '#ffe9b8', y: a.y / vp.h, opacity: 0.9 });
-  for (let i = 0; i < 70; i++) {     // sparks along the whole seam
+  for (let i = 0; FX.ripSparks && i < 70; i++) {     // sparks along the whole seam
     pack.group.localToWorld(v3.set(rand(-PACK_W / 2, PACK_W / 2), pack.tearY, 0.1));
     emit(v3.x, v3.y, v3.z, rand(-2.5, 2.5), rand(0.5, 5), rand(0, 2), Math.random() < 0.5 ? '#ffd27a' : '#fff3d0', rand(0.4, 1.1), 6);
   }
-  cam.shake = 0.12;
+  cam.shake = FX.ripSparks ? 0.12 : 0;
   tween(cam, { push: -0.2 }, 0.25).then(() => tween(cam, { push: 0 }, 0.9, { ease: ease.inOut }));
   tween(pack.line.material, { opacity: 0 }, 0.35);
   // the torn strip lifts away and drifts off the top of the frame
@@ -905,29 +970,43 @@ async function revealCard(i) {
   // Spin the face-down card; the glow "upgrades" through the tiers as it slows.
   const turns = 1 + tIdx, dur = 1.0 + tIdx * 0.5;
   let stage = -1;
+  const loud = FX.pulls && tIdx > 0;      // anything above common gets the show
   fx.z = -0.8; fx.glowScale = 6.5;
-  tween(fx, { glow: 0.3 }, 0.4);
   await tween(c, { ry: Math.PI + Math.PI * (2 * turns + 1) }, dur, { ease: ease.outQuart, onUpdate: (e, p) => {
     const s = Math.min(tIdx, Math.floor(Math.min(p * 1.35, 0.999) * (tIdx + 1)));
     if (s !== stage) {
       stage = s; const col = RARITY_CONFIG[TIERS[s]].color;
-      glow.material.color.set(col); rays.material.color.set(col); c.backMat.emissive.set(col).multiplyScalar(0.55);
-      if (s > 0) { sfx.tick(s); burst(0, 0, -0.3, 26, col, 5.5, 0.8, 1); fx.glow = 0.6; tween(fx, { glow: 0.35 }, 0.35); cam.shake = 0.03 * s; }
+      c.backMat.emissive.set(col).multiplyScalar(0.55);
+      if (s > 0) {      // each step up the tiers: tick, small puff, halo and ripple in that tier's colour
+        sfx.tick(s);
+        if (loud) {
+          glow.material.color.set(col); rays.material.color.set(col);
+          burst(0, 0, -0.3, 14, col, 4.5, 0.7, 1); viz.pulse(col, 0.55);
+          fx.glow = 0.5; tween(fx, { glow: 0.28 }, 0.35); cam.shake = 0.03 * s;
+        }
+      }
     }
   } });
   c.ry = 0; c.backMat.emissive.setHex(BACK_GLOW);
-  // landing: burst, chime, rim light
-  const tier = RARITY_CONFIG[c.tier];
+  const tier = RARITY_CONFIG[c.tier], col = tier.color;
   sfx.chime(tIdx); setDot(i);
-  burst(0, 0, 0.2, [16, 40, 80, 150][tIdx], tier.color, [3, 5, 7, 9][tIdx], 1.1, tIdx === 3 ? 1.2 : 2.5);
-  if (tIdx >= 1) flash({ color: tier.color, y: 0.47, opacity: [0, 0.3, 0.55, 0.9][tIdx], dur: 0.5 + tIdx * 0.15, streak: tIdx >= 2 });
-  cam.shake = [0, 0.03, 0.07, 0.14][tIdx];
   tween(cam, { push: -0.06 - tIdx * 0.03 }, 0.25).then(() => tween(cam, { push: 0 }, 0.8, { ease: ease.inOut }));
-  fx.glow = 0.7; fx.glowScale = 7 + tIdx;
-  tween(fx, { glow: [0.08, 0.16, 0.24, 0.34][tIdx], rays: 0 }, 0.7);
-  rimL.color.set(tier.color); rimR.color.set(tier.color);
-  tween(rim, { k: [0, 0, 5, 10][tIdx] }, 0.5);
-  c.sparkle = tIdx === 3;
+  if (loud) {
+    glow.material.color.set(col); rays.material.color.set(col); rimL.color.set(col); rimR.color.set(col);
+    burst(0, 0, 0.2, [0, 36, 70, 130][tIdx], col, [0, 5, 7, 9][tIdx], 1.2, tIdx === 3 ? 1.2 : 2.5);      // sparks
+    ringOut(0, col, [0, 7, 9, 11][tIdx], 0.9);                                                           // ring out from behind the card
+    if (tIdx >= 2) ringOut(1, col, [0, 0, 12.5, 15][tIdx], 1.3, 0.14);
+    viz.pulse(col, [0, 0.75, 1, 1.3][tIdx]);                                                             // ripple through the dots
+    if (tIdx >= 2) viz.pulse(col, 0.8, 0.28);
+    if (tIdx === 3) viz.pulse(col, 0.8, 0.56);
+    if (c.overlayMat) { const u = c.overlayMat.uniforms.uFlash; u.value = 0; tween(u, { value: 1 }, 0.9, { ease: ease.inOut, delay: 0.08 }); }   // light sweep
+    c.s = 1.07; tween(c, { s: 1 }, 0.6);                                                                 // small pop
+    cam.shake = [0, 0.03, 0.07, 0.14][tIdx];
+    fx.glow = 0.62; fx.glowScale = 7 + tIdx;
+    tween(fx, { glow: [0, 0.22, 0.32, 0.42][tIdx], rays: [0, 0, 0.16, 0.28][tIdx] }, 0.7);              // halo (+ slow rays on rare / ultra)
+    tween(rim, { k: [0, 0, 3, 6][tIdx] }, 0.5);
+  } else { fx.glow = 0; fx.rays = 0; }
+  c.sparkle = FX.pulls && tIdx === 3;
   tween(c, { live: 1 }, 0.5);
   active = c;
   await wait(0.25);
@@ -966,7 +1045,7 @@ async function toSummary() {
     c.group.position.set(sl.x * 1.6, -7 - i, 1.4);   // dealt from the hand, down onto the table
     tween(c.group.position, { x: sl.x, y: sl.y, z: sl.z }, 0.7, { ease: ease.outCubic, delay: i * 0.13 });
     tween(c, { rz: sl.rz, live: 0.2 }, 0.7, { delay: i * 0.13 });
-    c.sparkle = c.tierIdx === 3;
+    c.sparkle = FX.pulls && c.tierIdx === 3;
   });
   cards.forEach((_, n) => sfx.card(n * 0.13 + 0.35));
   await wait(0.7 + cards.length * 0.13);
@@ -981,8 +1060,8 @@ async function inspect(i) {
   glow.material.color.set(tier.color); rays.material.color.set(tier.color); fx.z = 0.5; fx.glowScale = 6 + c.tierIdx;
   rimL.color.set(tier.color); rimR.color.set(tier.color);
   tween(dimmer.material, { opacity: 0.9 }, 0.45);
-  tween(fx, { glow: [0.06, 0.14, 0.2, 0.3][c.tierIdx], rays: 0 }, 0.5);
-  tween(rim, { k: [0, 0, 5, 10][c.tierIdx] }, 0.5);
+  tween(fx, { glow: FX.pulls ? [0, 0.2, 0.28, 0.38][c.tierIdx] : 0, rays: 0 }, 0.5);
+  tween(rim, { k: [0, 0, 3, 6][c.tierIdx] }, 0.5);
   tween(c, { s: 1, rz: 0, live: 1 }, 0.45, { ease: ease.outBack });
   await tween(c.group.position, { x: 0, y: 0, z: 0.8 }, 0.45);
   state = 'inspect';
@@ -1096,6 +1175,18 @@ const setMuted = (m) => { sfx.muted = m; music.el.muted = m; localStorage.setIte
 setMuted(sfx.muted);
 $('mute').addEventListener('click', () => setMuted(!sfx.muted));
 music.init();
+// light / dark: follows the device setting until the visitor picks one. The pack and cards are lit by the scene, so they look the same in both.
+function applyTheme(dark, save) {
+  theme.dark = dark; theme.ink = dark ? '237,236,232' : '26,26,26';
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  const bg = dark ? '#141414' : '#F4F3EF';
+  dimmer.material.color.set(bg); document.querySelector('meta[name="theme-color"]').setAttribute('content', bg);
+  $('theme').textContent = dark ? 'Light' : 'Dark'; $('theme').setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
+  if (save) localStorage.setItem('packTheme', dark ? 'dark' : 'light');
+  viz.refresh();
+}
+{ const saved = localStorage.getItem('packTheme'); applyTheme(saved ? saved === 'dark' : !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches), false); }
+$('theme').addEventListener('click', () => { sfx.tap(); applyTheme(!theme.dark, true); });
 $('mPlay').addEventListener('click', () => music.toggle());
 $('mNext').addEventListener('click', () => music.step(1));
 $('mPrev').addEventListener('click', () => music.step(-1));
@@ -1166,7 +1257,7 @@ function tick(dt) {
       pack.line.scale.x = Math.max(p, 0.001); pack.line.position.x = -d * (PACK_W / 2) * (1 - p);
       pack.line.material.opacity = p > 0 ? 0.8 : 0;
       pack.head.material.opacity = 0;
-      if (p > rip.lastP + 0.004) {
+      if (FX.ripSparks && p > rip.lastP + 0.004) {
         pack.group.localToWorld(v3.set(d * (p - 0.5) * PACK_W, pack.tearY, 0.1));
         for (let i = 0; i < 3; i++) emit(v3.x, v3.y, v3.z, rand(-1.5, 1.5), rand(0.5, 3.5), rand(0, 1.5), Math.random() < 0.5 ? '#ffd27a' : '#fff3d0', rand(0.3, 0.7), 7);
       }
@@ -1202,14 +1293,15 @@ function tick(dt) {
     if (c.sparkle && doSparkle) {     // gold dust drifting off ultra rares
       const side = Math.random() < 0.5, u = rand(-0.5, 0.5), sgn = Math.random() < 0.5 ? -1 : 1;
       c.group.localToWorld(v3.set(side ? sgn * CARD_W / 2 : u * CARD_W, side ? u * CARD_H : sgn * CARD_H / 2, 0.05));
-      emit(v3.x, v3.y, v3.z, rand(-0.25, 0.25), rand(0.1, 0.7), rand(0, 0.4), Math.random() < 0.3 ? '#ffffff' : '#ffcf5a', rand(0.7, 1.4), -0.3);
+      emit(v3.x, v3.y, v3.z, rand(-0.25, 0.25), rand(0.1, 0.7), rand(0, 0.4), sparkCol('#ffcf5a'), rand(0.7, 1.4), -0.3);
     }
   }
 
   // glow / rays / rim / stars
+  glow.visible = fx.glow > 0.004; rays.visible = fx.rays > 0.004;
   glow.position.set(0, 0, fx.z); glow.material.opacity = fx.glow; glow.scale.setScalar(fx.glowScale * (1 + Math.sin(t * 2.2) * 0.04));
   rays.position.set(0, 0, fx.z - 0.05); rays.material.opacity = fx.rays; rays.material.rotation = t * 0.12; rays.scale.setScalar(fx.glowScale * 1.25);
-  rimL.intensity = rimR.intensity = FX.glow ? rim.k : 0;
+  rimL.intensity = rimR.intensity = FX.pulls ? rim.k : 0;
   dimmer.visible = dimmer.material.opacity > 0.01;
 
   updateParticles(dt);
