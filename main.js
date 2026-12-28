@@ -81,7 +81,11 @@ const TRACKS = [
   { file: 'section.m4a',                    title: 'Section',                      artist: '' },
   { file: 'give-you-love.m4a',              title: 'Give You Love',                artist: 'SLANDER, Excision, Blanke' },
 ];
-const MUSIC = { autoplay: true, volume: 0.8 };
+const MUSIC = {
+  autoplay: true,
+  volume: 0.8,    // where the volume bar starts (0–1)
+  max: 0.45,      // how loud the music is with the bar all the way up (1 = the file's full level). Lower = quieter overall.
+};
 
 /* ── 6b. VISUALIZER ──────────────────────────────────────────────────────
    Faint bars along the bottom of the backdrop that move with the music.
@@ -489,7 +493,7 @@ function sfxUnlock() {       // must run inside a tap / key press
   }
   if (audio.ctx.state === 'suspended') audio.ctx.resume();
 }
-const sfxGain = () => SFX.volume * (music.level / (MUSIC.volume || 1));      // the volume bar scales the effects along with the music
+const sfxGain = () => SFX.volume * Math.min(1.6, music.sfxScale);      // the volume bar scales the effects along with the music
 const sfxReady = () => SFX.enabled && audio.ctx && audio.ctx.state === 'running' && !sfx.muted;
 function playFile(name, gain = 1, rate = 1, delay = 0) {       // returns true if a recorded file handled it
   const b = audio.buffers[name]; if (!b) return false;
@@ -641,9 +645,12 @@ const music = (() => {
   const canVol = iOS ? 'audioSession' in navigator && SFX.enabled
     : (() => { try { const a = new Audio(); a.volume = 0.5; return a.volume === 0.5; } catch (e) { return false; } })();
   let gain = null;
-  let level = parseFloat(localStorage.getItem('packVol')); if (!(level >= 0 && level <= 1)) level = MUSIC.volume;
-  if (!canVol) level = MUSIC.volume;
-  el.volume = level;
+  // `level` is where the bar sits (0–1); the loudness sent to the speakers is level² — ears hear loudness on a curve,
+  // so squaring it makes equal moves of the bar sound like equal steps instead of everything happening at the low end
+  const loud = () => level * level * clamp(MUSIC.max, 0, 1), DEFAULT_LEVEL = clamp(MUSIC.volume, 0, 1);
+  let level = parseFloat(localStorage.getItem('packVol3')); if (!(level >= 0 && level <= 1)) level = DEFAULT_LEVEL;
+  if (!canVol) level = DEFAULT_LEVEL;
+  el.volume = loud();
   const seek = $('mSeek'), vol = $('mVol');
   const fmt = (s) => (isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '–:––');
   const paint = (at) => {      // scrub bar + clock; `at` = position being dragged to
@@ -672,8 +679,8 @@ const music = (() => {
     el.currentTime = clamp(el.currentTime + (e.key === 'ArrowRight' ? 5 : -5), 0, el.duration - 0.25); e.stopPropagation();
   });
   const setVolume = (v) => {
-    level = clamp(v, 0, 1); el.volume = level; if (gain) gain.gain.value = level; if (audio.out) audio.out.gain.value = sfxGain();
-    vol.value = Math.round(level * 100); vol.style.setProperty('--p', `${level * 100}%`); localStorage.setItem('packVol', String(level));
+    level = clamp(v, 0, 1); el.volume = loud(); if (gain) gain.gain.value = loud(); if (audio.out) audio.out.gain.value = sfxGain();
+    vol.value = Math.round(level * 100); vol.style.setProperty('--p', `${level * 100}%`); localStorage.setItem('packVol3', String(level));
   };
   vol.hidden = !canVol; vol.addEventListener('input', () => setVolume(vol.value / 100));
   const btn = () => $('mPlay');
@@ -699,11 +706,11 @@ const music = (() => {
       if (!iOS || !canVol || gain) return;
       try {
         navigator.audioSession.type = 'playback';
-        const g = ctx.createGain(); g.gain.value = level;
+        const g = ctx.createGain(); g.gain.value = loud();
         ctx.createMediaElementSource(el).connect(g).connect(ctx.destination); gain = g;
       } catch (e) { console.warn('[music] volume stage unavailable', e); }
     },
-    get level() { return level; },
+    get sfxScale() { return DEFAULT_LEVEL > 0 ? (level * level) / (DEFAULT_LEVEL * DEFAULT_LEVEL) : 1; },      // effects: unchanged at the bar's starting position, then follow it
     get file() { return TRACKS[i] ? TRACKS[i].file : ''; },
     init() { $('music').classList.toggle('empty', !TRACKS.length); setVolume(level); load(0, false); paint(); },
     start() {       // called on the visitor's first interaction
