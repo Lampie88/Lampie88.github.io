@@ -68,6 +68,7 @@ const FX = {
   pulls:     true,    // the show for uncommon / rare / ultra pulls (false = every card lands quietly)
   ripSparks: false,   // sparks along the tear when the pack opens
   shake:     0.35,    // camera shake on rare + ultra pulls (0 = none, 1 = full)
+  swipeHint: true,    // a touch dot slides along the top of the pack to show where to swipe (stops once the visitor starts)
 };
 
 /* ── 6. MUSIC ────────────────────────────────────────────────────────────
@@ -1345,7 +1346,8 @@ new ResizeObserver(resize).observe(canvas);
 
 /* ── main loop ─────────────────────────────────────────────────────────── */
 const nrm = new THREE.Vector3();
-let sparkleAcc = 0, hintSweep = 0;
+let sparkleAcc = 0, hintSweep = 0, hintT = -1.4;
+const hintEl = $('hint');
 let simTime = 0;
 function tick(dt) {
   const t = (simTime += dt);
@@ -1394,6 +1396,17 @@ function tick(dt) {
   } else packShadow.group.visible = false;
   if (pack.strip.parent === scene) placeShadow(stripShadow, pack.strip.position, PACK_W * pack.scale, PACK_H * (1 - TEAR_V) * pack.scale, pack.strip.rotation.x, pack.strip.rotation.y, pack.strip.rotation.z);
   else stripShadow.group.visible = false;
+
+  // swipe cue: slides left → right along the tear line, fades, pauses, repeats — only while the pack is waiting untouched
+  if (FX.swipeHint && state === 'pack' && !ptr.down && rip.p < 0.01) {
+    hintT += dt;
+    const cyc = hintT < 0 ? -1 : hintT % 2.7, q = clamp(cyc / 1.25, 0, 1), e = ease.inOut(q);
+    const r = packScreen(), x0 = r.x0 + (r.x1 - r.x0) * 0.14, x = x0 + (r.x1 - r.x0) * 0.72 * e;
+    const o = cyc < 0 ? 0 : cyc < 0.25 ? cyc / 0.25 : cyc > 1.25 ? Math.max(0, 1 - (cyc - 1.25) / 0.4) : 1;
+    hintEl.style.opacity = (o * 0.8).toFixed(3);
+    hintEl.style.transform = `translate(${(vp.left + x).toFixed(1)}px, ${(vp.top + r.tearY).toFixed(1)}px) scale(${(1.25 - 0.25 * Math.min(1, Math.max(0, cyc) / 0.25)).toFixed(3)})`;
+    hintEl.style.setProperty('--w', `${Math.max(0, x - x0 - 8).toFixed(1)}px`);
+  } else if (hintT !== -0.9) { hintT = -0.9; hintEl.style.opacity = '0'; }
 
   // cards
   const kt = 1 - Math.pow(0.0002, dt);

@@ -22,6 +22,13 @@ html, body {
 #viz { position: fixed; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
 #stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
 
+/* swipe cue on the pack (always dark: the pack is white in both themes) */
+#hint {
+  position: fixed; left: 0; top: 0; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; opacity: 0; pointer-events: none;
+  border: 2px solid #1A1A1A; background: rgba(26, 26, 26, .14); will-change: transform, opacity; --w: 0px;
+}
+#hint span { position: absolute; right: 100%; top: 50%; width: var(--w); height: 2px; margin: -1px 4px 0 0; border-radius: 1px; background: linear-gradient(to right, rgba(26, 26, 26, 0), rgba(26, 26, 26, .75)); }
+
 /* ── quiet type at the edges ────────────────────────────────────────────── */
 #top {
   position: fixed; top: calc(18px + var(--safe-t)); left: 0; right: 0; margin: 0; padding: 0 20px;
@@ -78,7 +85,7 @@ html, body {
 #actions { gap: 22px; align-items: baseline; }
 #share { margin-left: auto; min-width: 40px; min-height: 36px; justify-content: flex-end; touch-action: manipulation; }
 
-.fade { display: none; }
+.fade:not(.show) { display: none !important; }
 .fade.show { display: inline-flex; animation: appear .5s ease both; }
 @keyframes appear { from { opacity: 0; } to { opacity: 1; } }
 
