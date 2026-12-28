@@ -27,7 +27,7 @@
 <link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">   <!-- pixel type printed on the pack -->
 <script>/* pick light / dark before first paint: saved choice, else the device setting */
 (function(){var t;try{t=localStorage.getItem('packTheme')}catch(e){}if(!t)t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t;})();</script>
-<link rel="stylesheet" href="style.css?v=12272100">
+<link rel="stylesheet" href="style.css?v=12272230">
 </head>
 <body>
 
@@ -53,7 +53,6 @@
         <button id="details" class="link">Details</button>
       </span>
     </span>
-    <button id="theme" class="link">Dark</button>
   </div>
   <div id="music">
   <div class="row trow">
@@ -61,7 +60,7 @@
     <span id="mTime">0:00 / –:––</span>
   </div>
   <div class="row">
-    <input id="mSeek" class="bar" type="range" min="0" max="1000" step="1" value="0" aria-label="Seek through the track">
+    <div id="mSeek" role="slider" tabindex="0" aria-label="Seek through the track" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
   </div>
   <div class="row">
     <span class="mctl">
@@ -79,6 +78,7 @@
     <span class="vctl">
       <input id="mVol" class="bar" type="range" min="0" max="100" step="1" value="80" aria-label="Volume">
       <button id="mute" class="link">Mute</button>
+      <button id="theme" class="link">Dark</button>
     </span>
   </div>
   </div>
@@ -96,6 +96,6 @@
 
 <div id="loader"></div>
 
-<script type="module" src="main.js?v=12272100"></script>
+<script type="module" src="main.js?v=12272230"></script>
 </body>
 </html>

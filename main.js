@@ -620,12 +620,29 @@ const music = (() => {
   const fmt = (s) => (isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '–:––');
   const paint = (at) => {      // scrub bar + clock; `at` = position being dragged to
     const d = el.duration, known = d > 0 && isFinite(d), t = at != null ? at : el.currentTime, p = known ? clamp(t / d, 0, 1) : 0;
-    if (at == null) seek.value = Math.round(p * 1000);
-    seek.style.setProperty('--p', `${p * 100}%`); $('mTime').textContent = `${fmt(known ? t : 0)} / ${fmt(known ? d : NaN)}`;
+    seek.style.setProperty('--p', `${p * 100}%`); seek.setAttribute('aria-valuenow', String(Math.round(p * 100))); $('mTime').textContent = `${fmt(known ? t : 0)} / ${fmt(known ? d : NaN)}`;
   };
   for (const ev of ['timeupdate', 'durationchange', 'loadedmetadata', 'emptied', 'seeked']) el.addEventListener(ev, () => { if (!dragging) paint(); });
-  seek.addEventListener('input', () => { dragging = true; if (el.duration > 0) paint((seek.value / 1000) * el.duration); });
-  seek.addEventListener('change', () => { if (el.duration > 0 && isFinite(el.duration)) el.currentTime = (seek.value / 1000) * el.duration; dragging = false; paint(); });
+  // press anywhere on the scrub bar and drag; the track jumps when the finger lifts
+  let dragAt = 0;
+  const ready = () => el.duration > 0 && isFinite(el.duration);
+  const dragTo = (e) => { const r = seek.getBoundingClientRect(); dragAt = clamp((e.clientX - r.left) / Math.max(1, r.width), 0, 1) * el.duration; paint(dragAt); };
+  seek.addEventListener('pointerdown', (e) => {
+    if (!ready()) return;
+    dragging = true; seek.classList.add('drag'); try { seek.setPointerCapture(e.pointerId); } catch (err) { /* older browsers */ }
+    dragTo(e); e.preventDefault();
+  });
+  seek.addEventListener('pointermove', (e) => { if (dragging) dragTo(e); });
+  const dragEnd = (e) => {
+    if (!dragging) return;
+    if (e.type === 'pointerup') el.currentTime = Math.min(dragAt, el.duration - 0.25);
+    dragging = false; seek.classList.remove('drag'); paint();
+  };
+  seek.addEventListener('pointerup', dragEnd); seek.addEventListener('pointercancel', dragEnd);
+  seek.addEventListener('keydown', (e) => {      // ← / → skip 5 seconds
+    if (!ready() || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+    el.currentTime = clamp(el.currentTime + (e.key === 'ArrowRight' ? 5 : -5), 0, el.duration - 0.25); e.stopPropagation();
+  });
   const setVolume = (v) => {
     level = clamp(v, 0, 1); el.volume = level; if (audio.out) audio.out.gain.value = sfxGain();
     vol.value = Math.round(level * 100); vol.style.setProperty('--p', `${level * 100}%`); localStorage.setItem('packVol', String(level));
