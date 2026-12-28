@@ -128,6 +128,7 @@ const ANALYTICS = { code: 'lampie' };
 const SHARE = {
   url:  'https://lampie.net',   // link sent with the picture
   site: 'lampie.net',           // printed on the picture
+  tag:  'PU TO THE DECA PREGAME',   // added to the end of every message, before the link
   lines: [                      // the message sent with the picture — one is picked at random each time (the link is added after it)
     'tbh just pu to the pregame',
     "we should go to jacob's deca pregame",
@@ -136,7 +137,6 @@ const SHARE = {
     'look at this crazyyy card i j pulled',
     'God i love gambling',
     'I want u this new years',
-    'Where the abgs at (there were never any)',
     'Im ryan le and I approve this message',
   ],
 };
@@ -1169,7 +1169,7 @@ async function shareCard() {
     const blob = await new Promise((res) => cardPicture(c).toBlob(res, 'image/jpeg', 0.92));
     const name = `decadence-pregame-${c.flyer.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.jpg`;
     const file = new File([blob], name, { type: 'image/jpeg' });
-    const text = `${SHARE.lines[Math.floor(Math.random() * SHARE.lines.length)] || ''} ${SHARE.url}`.trim();
+    const text = [SHARE.lines[Math.floor(Math.random() * SHARE.lines.length)], SHARE.tag, SHARE.url].filter(Boolean).join(' ');
     track('card-shared');
     if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], text });      // phone share sheet
     else {      // computers without a share sheet: save the picture and copy the text + link
