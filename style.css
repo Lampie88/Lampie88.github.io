@@ -74,7 +74,7 @@ html, body {
 #mPlay .i-pause, #mPlay.playing .i-play { display: none; }
 #mPlay.playing .i-pause { display: block; }
 #music.empty .mctl, #music.empty .trow, #music.empty .bar, #music.empty #mSeek { visibility: hidden; }
-#dots { color: var(--quiet); font-variant-numeric: tabular-nums; }
+#dots { position: fixed; left: 0; top: 0; color: var(--quiet); font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap; pointer-events: none; }
 #actions { gap: 22px; align-items: baseline; }
 #share { margin-left: auto; min-width: 40px; min-height: 36px; justify-content: flex-end; touch-action: manipulation; }
 

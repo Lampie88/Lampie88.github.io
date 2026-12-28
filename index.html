@@ -27,7 +27,7 @@
 <link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">   <!-- pixel type printed on the pack -->
 <script>/* pick light / dark before first paint: light unless the visitor chose dark */
 (function(){var t;try{t=localStorage.getItem('packTheme')}catch(e){}if(t!=='dark')t='light';document.documentElement.dataset.theme=t;})();</script>
-<link rel="stylesheet" href="style.css?v=12272359">
+<link rel="stylesheet" href="style.css?v=12280040">
 </head>
 <body>
 
@@ -36,6 +36,9 @@
 
 <canvas id="stage"></canvas>
 
+<!-- card counter (1 / 4): sits just above the top-left corner of the card being revealed -->
+<span id="dots" class="fade"></span>
+
 <!-- top edge: event line -->
 <p id="top"></p>
 
@@ -43,7 +46,6 @@
 <div id="bottom">
   <div class="row">
     <span class="left">
-      <span id="dots" class="fade"></span>
       <span id="actions" class="fade">
         <button id="again" class="link" aria-label="Open another pack" title="Open another pack">
           <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -107,6 +109,6 @@
 
 <div id="loader"></div>
 
-<script type="module" src="main.js?v=12272359"></script>
+<script type="module" src="main.js?v=12280040"></script>
 </body>
 </html>

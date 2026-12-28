@@ -128,6 +128,17 @@ const ANALYTICS = { code: 'lampie' };
 const SHARE = {
   url:  'https://lampie.net',   // link sent with the picture
   site: 'lampie.net',           // printed on the picture
+  lines: [                      // the message sent with the picture — one is picked at random each time (the link is added after it)
+    'tbh just pu to the pregame',
+    "we should go to jacob's deca pregame",
+    'whens the last time we really heard Lampie mix',
+    'damn bruh DJ soup lowkey ass tbh',
+    'look at this crazyyy card i j pulled',
+    'God i love gambling',
+    'I want u this new years',
+    'Where the abgs at (there were never any)',
+    'Im ryan le and I approve this message',
+  ],
 };
 
 /* Rows of text shown when "Details" is tapped — add / edit lines freely. */
@@ -904,7 +915,12 @@ const v3 = new THREE.Vector3();
 /* ── HUD helpers ───────────────────────────────────────────────────────── */
 const show = (id, on = true) => $(id).classList.toggle('show', on);
 function buildDots() { $('dots').textContent = ''; }
-function setDot(i) { $('dots').textContent = `${i + 1} / ${cards.length}`; }   // quiet card counter
+function setDot(i) { $('dots').textContent = `${i + 1} / ${cards.length}`; placeDot(); }   // quiet card counter
+function placeDot() {      // park the counter just above the top-left corner of the card being revealed
+  const c = cards[current]; if (!c) return;
+  const p = worldToScreen(v3.set(-(CARD_W * c.ax) / 2, CARD_H / 2, 0));
+  $('dots').style.transform = `translate(${Math.round(vp.left + p.x + 2)}px, ${Math.round(vp.top + p.y - 22)}px)`;
+}
 function flash({ color = '#9fe9ff', y = 0.45, opacity = 0.95, dur = 0.55, streak = true } = {}) {
   if (!$('flash')) return;
   for (const id of ['flash']) {
@@ -1153,7 +1169,7 @@ async function shareCard() {
     const blob = await new Promise((res) => cardPicture(c).toBlob(res, 'image/jpeg', 0.92));
     const name = `decadence-pregame-${c.flyer.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.jpg`;
     const file = new File([blob], name, { type: 'image/jpeg' });
-    const text = `I pulled ${c.flyer.name} — ${tier.label} (${tier.finish}), a 1 in ${odds.packs} packs pull. ${EVENT.title[0]}${EVENT.title.slice(1).toLowerCase()} ${EVENT.subtitle[0]}${EVENT.subtitle.slice(1).toLowerCase()}, ${EVENT.date}, ${EVENT.time}. Open a pack: ${SHARE.url}`;
+    const text = `${SHARE.lines[Math.floor(Math.random() * SHARE.lines.length)] || ''} ${SHARE.url}`.trim();
     track('card-shared');
     if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], text });      // phone share sheet
     else {      // computers without a share sheet: save the picture and copy the text + link
@@ -1295,6 +1311,7 @@ function resize() {
   camera.updateProjectionMatrix();
   const v = viewSize();
   pack.scale = Math.min(1, (v.h * 0.6) / PACK_H, (v.w * 0.8) / PACK_W);
+  camera.updateMatrixWorld(); placeDot();
   if (state === 'summary' || state === 'inspect') {
     computeSlots();
     cards.forEach((c, i) => { if (c !== active) { c.group.position.set(slots[i].x, slots[i].y, slots[i].z); c.s = slots[i].s; } });
