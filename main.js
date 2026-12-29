@@ -124,7 +124,7 @@ const SFX_DIR = './assets/sfx/';
 /* ── 8. VISIT COUNTER ────────────────────────────────────────────────────
    GoatCounter (no cookies). `code` is the first part of your dashboard
    address: https://CODE.goatcounter.com — set it to '' to switch counting off.
-   Besides page visits it records three events: "pack-opened", "all-cards-seen" and "card-shared". */
+   Besides page visits it records four events: "pack-opened", "all-cards-seen", "card-shared" and "pack-shared". */
 const ANALYTICS = { code: 'lampie' };
 
 /* ── 9. SHARING ──────────────────────────────────────────────────────────
@@ -938,7 +938,16 @@ const v3 = new THREE.Vector3();
 
 /* ── HUD helpers ───────────────────────────────────────────────────────── */
 const show = (id, on = true) => $(id).classList.toggle('show', on);
-function showShare() { $('share').classList.toggle('big', !!active && active.tierIdx > 0); show('share'); }      // uncommon and up: bigger, labelled "Share your pull"
+function shareLabel() { const l = $('share').querySelector('.lbl'); if (l) l.textContent = state === 'summary' ? 'Share your pulls' : 'Share your pull'; }
+function showShare() {      // labelled prompt for the whole pack and for uncommon-and-up cards; a plain icon for a common card
+  $('share').classList.toggle('big', state === 'summary' || (!!active && active.tierIdx > 0)); shareLabel(); placeShare(); show('share');
+}
+function placeShare() {      // the labelled prompt sits centred just under the card (or under the four dealt cards)
+  let y = null;
+  if (state === 'summary' && slots.length) y = Math.max(...slots.map((sl) => worldToScreen(v3.set(0, sl.y - (CARD_H * sl.s) / 2, sl.z)).y));
+  else if (active) y = worldToScreen(v3.set(0, -CARD_H / 2, state === 'inspect' ? 0.8 : 0)).y;
+  if (y != null) $('share').style.setProperty('--y', `${Math.round(Math.min(vp.top + y + 22, window.innerHeight - 150))}px`);
+}
 function buildDots() { $('dots').textContent = ''; }
 function setDot(i) { $('dots').textContent = `${i + 1} / ${cards.length}`; placeDot(); }   // quiet card counter
 function placeDot() {      // park the counter just above the top-left corner of the card being revealed
@@ -1116,13 +1125,13 @@ async function toSummary() {
   });
   cards.forEach((_, n) => sfx.card(n * 0.13 + 0.35));
   await wait(0.7 + cards.length * 0.13);
-  show('actions'); state = 'summary';
+  show('actions'); state = 'summary'; showShare();
 }
 async function inspect(i) {
   if (state !== 'summary') return;
   state = 'busy'; sfx.tap(); sfx.whoosh(0.1);
   const c = cards[i]; active = c; current = i; tilt.x = tilt.y = tilt.tx = tilt.ty = 0;
-  show('actions', false);
+  show('actions', false); show('share', false);
   const tier = RARITY_CONFIG[c.tier];
   glow.material.color.set(tier.color); rays.material.color.set(tier.color); fx.z = 0.5; fx.glowScale = 6 + c.tierIdx;
   rimL.color.set(tier.color); rimR.color.set(tier.color);
@@ -1141,11 +1150,11 @@ async function uninspect() {
   tween(dimmer.material, { opacity: 0 }, 0.35); tween(fx, { glow: 0, rays: 0 }, 0.3); tween(rim, { k: 0 }, 0.3);
   tween(c, { s: sl.s, rz: sl.rz, live: 0.2 }, 0.4);
   await tween(c.group.position, { x: sl.x, y: sl.y, z: sl.z }, 0.4);
-  active = null; show('actions'); state = 'summary';
+  active = null; show('actions'); state = 'summary'; showShare();
 }
 async function openAnother() {
   if (state !== 'summary') return;
-  state = 'busy'; sfx.tap(); show('actions', false);
+  state = 'busy'; sfx.tap(); show('actions', false); show('share', false);
   cards.forEach((c, i) => { c.sparkle = false; tween(c.group.position, { y: -9 }, 0.45, { ease: ease.inCubic, delay: i * 0.05 }); tween(c, { rz: rand(-0.5, 0.5) }, 0.45); });
   if (pack.strip.parent === scene) tween(pack.strip.position, { y: pack.strip.position.y + 4 }, 0.45, { ease: ease.inCubic });   // sweep the old strip off the table
   await wait(0.6);
@@ -1159,17 +1168,19 @@ function cardOdds(c) {      // chance of this flyer in this finish
   const pct = tierP * 100;
   return { tierPct: `${pct < 10 ? +pct.toFixed(1) : Math.round(pct)}%`, packs: Math.max(1, Math.round(1 / (inPack * tierP))) };
 }
-function cardPicture(c) {      // the scene as it looks right now, card squared up, with the caption drawn on
-  const tier = RARITY_CONFIG[c.tier], odds = cardOdds(c), keep = c.group.rotation.clone();
-  c.group.rotation.set(-0.05, 0.14, 0);
-  if (c.overlayMat) { nrm.set(0, 0, 1).applyEuler(c.group.rotation); c.overlayMat.uniforms.uTilt.value.set(nrm.x, nrm.y); }
+function cardPicture(c) {      // the scene as it looks right now with a caption drawn on. c = one card (squared up for the shot), or null = the whole pack laid out
+  const keep = c && c.group.rotation.clone();
+  if (c) {
+    c.group.rotation.set(-0.05, 0.14, 0);
+    if (c.overlayMat) { nrm.set(0, 0, 1).applyEuler(c.group.rotation); c.overlayMat.uniforms.uTilt.value.set(nrm.x, nrm.y); }
+  }
   renderer.render(scene, camera);
   const W = canvas.width, H = canvas.height, k = W / vp.w, out = document.createElement('canvas'); out.width = W; out.height = H;
   const g = out.getContext('2d'), ink = `rgb(${theme.ink})`, quiet = `rgba(${theme.ink},.6)`, mono = 'ui-monospace,"SF Mono",Menlo,Consolas,monospace';
   g.fillStyle = theme.dark ? '#141414' : '#F4F3EF'; g.fillRect(0, 0, W, H);
   if ($('viz').width) g.drawImage($('viz'), 0, 0, W, H);
   g.drawImage(canvas, 0, 0, W, H);      // must be read straight after the render, before the browser clears it
-  c.group.rotation.copy(keep);
+  if (c) c.group.rotation.copy(keep);
   const line = (text, y, px, col, weight = 400) => {
     g.font = `${weight} ${px * k}px ${mono}`; g.fillStyle = col; g.textAlign = 'center'; g.textBaseline = 'middle';
     if ('letterSpacing' in g) g.letterSpacing = `${px * 0.08 * k}px`;
@@ -1177,25 +1188,33 @@ function cardPicture(c) {      // the scene as it looks right now, card squared 
     g.fillText(t === text ? t : t + '…', W / 2, y);
   };
   line(`${EVENT.title} ${EVENT.subtitle} — ${EVENT.date}, ${EVENT.time}`.toUpperCase(), 28 * k, 11, quiet);
-  const y0 = H * 0.875;
-  line(`${c.flyer.name} — ${tier.label}`.toUpperCase(), y0, 14, ink, 700);
-  line(`${tier.finish} · ${odds.tierPct} of cards · 1 in ${odds.packs} packs`, y0 + 22 * k, 11, quiet);
+  if (c) {
+    const tier = RARITY_CONFIG[c.tier], odds = cardOdds(c), y0 = H * 0.875;
+    line(`${c.flyer.name} — ${tier.label}`.toUpperCase(), y0, 14, ink, 700);
+    line(`${tier.finish} · ${odds.tierPct} of cards · 1 in ${odds.packs} packs`, y0 + 22 * k, 11, quiet);
+  } else {      // whole pack: what was in it, rarest first, then the best card and its odds
+    const y0 = H * 0.845, best = cards.reduce((a, b) => (b.tierIdx > a.tierIdx ? b : a)), odds = cardOdds(best);
+    const tally = [...TIERS].reverse().map((t) => [cards.filter((x) => x.tier === t).length, RARITY_CONFIG[t].label]).filter(([n]) => n).map(([n, l]) => `${n} ${l}`).join(' · ');
+    line(tally.toUpperCase(), y0, 13, ink, 700);
+    line(`Best pull: ${best.flyer.name} — ${RARITY_CONFIG[best.tier].label} · 1 in ${odds.packs} packs`, y0 + 22 * k, 11, quiet);
+  }
   line(SHARE.site, H - 30 * k, 14, ink, 700);
   return out;
 }
 let shareBusy = false;
 const shareIcon = $('share').innerHTML;
 async function shareCard() {
-  const c = active; if (!c || shareBusy || (state !== 'reveal' && state !== 'inspect')) return;
+  const whole = state === 'summary', c = whole ? null : active;      // the whole pack from the 4-card view, otherwise the card that's up
+  if ((!c && !whole) || !cards.length || shareBusy || (state !== 'reveal' && state !== 'inspect' && !whole)) return;
   shareBusy = true; sfx.tap();
-  const tier = RARITY_CONFIG[c.tier], odds = cardOdds(c), btn = $('share');
-  const say = (t) => { btn.textContent = t; setTimeout(() => { btn.innerHTML = shareIcon; }, 2200); };      // brief note in place of the icon
+  const btn = $('share');
+  const say = (t) => { btn.textContent = t; setTimeout(() => { btn.innerHTML = shareIcon; shareLabel(); }, 2200); };      // brief note in place of the icon
   try {
     const blob = await new Promise((res) => cardPicture(c).toBlob(res, 'image/jpeg', 0.92));
-    const name = `decadence-pregame-${c.flyer.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.jpg`;
+    const name = `decadence-pregame-${(c ? c.flyer.name : 'pack').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.jpg`;
     const file = new File([blob], name, { type: 'image/jpeg' });
     const text = [SHARE.lines[Math.floor(Math.random() * SHARE.lines.length)], SHARE.tag, SHARE.url].filter(Boolean).join(' ');
-    track('card-shared');
+    track(c ? 'card-shared' : 'pack-shared');
     if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], text });      // phone share sheet
     else {      // computers without a share sheet: save the picture and copy the text + link
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
@@ -1337,6 +1356,8 @@ function resize() {
   const v = viewSize();
   pack.scale = Math.min(1, (v.h * 0.6) / PACK_H, (v.w * 0.8) / PACK_W);
   camera.updateMatrixWorld(); placeDot();
+  if (state === 'summary' || state === 'inspect') computeSlots();
+  placeShare();
   if (state === 'summary' || state === 'inspect') {
     computeSlots();
     cards.forEach((c, i) => { if (c !== active) { c.group.position.set(slots[i].x, slots[i].y, slots[i].z); c.s = slots[i].s; } });
