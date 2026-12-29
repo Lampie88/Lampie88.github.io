@@ -938,6 +938,7 @@ const v3 = new THREE.Vector3();
 
 /* ── HUD helpers ───────────────────────────────────────────────────────── */
 const show = (id, on = true) => $(id).classList.toggle('show', on);
+function showShare() { $('share').classList.toggle('big', !!active && active.tierIdx > 0); show('share'); }      // uncommon and up: bigger, labelled "Share your pull"
 function buildDots() { $('dots').textContent = ''; }
 function setDot(i) { $('dots').textContent = `${i + 1} / ${cards.length}`; placeDot(); }   // quiet card counter
 function placeDot() {      // park the counter just above the top-left corner of the card being revealed
@@ -1076,7 +1077,7 @@ async function revealCard(i) {
   tween(c, { live: 1 }, 0.5);
   active = c;
   await wait(0.25);
-  state = 'reveal'; show('share');
+  state = 'reveal'; showShare();
  
 }
 
@@ -1130,7 +1131,7 @@ async function inspect(i) {
   tween(rim, { k: [0, 0, 3, 6][c.tierIdx] }, 0.5);
   tween(c, { s: 1, rz: 0, live: 1 }, 0.45, { ease: ease.outBack });
   await tween(c.group.position, { x: 0, y: 0, z: 0.8 }, 0.45);
-  state = 'inspect'; show('share');
+  state = 'inspect'; showShare();
 }
 async function uninspect() {
   if (state !== 'inspect') return;
